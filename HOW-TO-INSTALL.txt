@@ -1,0 +1,95 @@
+ExportFlow - After Effects export panel with background Topaz Video
+====================================================================
+
+WHAT YOU NEED
+- Windows 10/11, After Effects 2026
+- Topaz Video (1.7 or newer) with the Proteus v3 and v4 models downloaded
+  (open Topaz once and export any clip with Proteus v3 and v4 so the models download)
+- An NVIDIA graphics card (the Topaz step encodes with NVENC)
+- For the CC / Final Flicker buttons: the plugins used in those presets
+  (Magic Bullet Looks, BCC Continuum, Sapphire)
+
+INSTALL
+1. Unzip this folder anywhere.
+2. Double-click install.cmd. It finds After Effects, copies the panel in and, if the
+   zip has a "presets" folder, adds those to your User Presets (never replaces one you have).
+   If After Effects is in Program Files, Windows asks for administrator rights.
+3. Load the output module template once (After Effects cannot do this by script):
+   Edit > Templates > Output Module > Load...  and pick "GHXZ Output.aom" (in "templates").
+   The render settings template "GHFXZ RENDER" is created by the panel itself the first
+   time you render, so you don't need to load GHFXZ RENDER.ars.
+4. In After Effects: Edit > Preferences > Scripting & Expressions >
+   turn on "Allow Scripts to Write Files and Access Network".
+5. Restart After Effects, open Window > ExportFlow.jsx and drag its tab into any panel group.
+6. Press Settings in the panel and set your folders:
+   - Export folder (where After Effects renders go)
+   - Topaz output folder
+   - Topaz Video install folder (default C:\Program Files\Topaz Labs LLC\Topaz Video)
+   - Topaz models folder (default C:\ProgramData\Topaz Labs LLC\Topaz Video\models)
+   - CC preset and Final Flicker preset (.ffx)
+   - Render settings / Output module template names
+
+THE BUTTONS
+1. Render Before CC  - pick the raw clips comp; renders it at 32 bpc / working space None,
+                       then Topaz Proteus v3 runs in the background -> topaz_<name>.mov
+2. Import Topaz      - adds that file directly above the raw clips (changes nothing else)
+3. Cut to Outro      - switches off video + audio of every layer below the Topaz clip, cuts the clip where the
+                       outro precomp starts and puts the rest inside the outro precomp, above its last layer
+                       (which is switched off), with Motion Tile 250 x 250 + Mirror Edges.
+                       The outro precomp needs "outro" in its name.
+4. Add CC            - adjustment layer with the CC preset at the top of the comp
+5. Add Final Flicker - asks "sync to the beat?": Yes = BeatFlicker dialog (flicker on the music beats),
+   No = adjustment layer with the flicker preset at the top of the comp.
+   The flicker ends where the outro precomp starts
+6. Render After CC   - pick the main comp; renders at 32 bpc / sRGB IEC61966-2.1,
+                       asks everything first (file name, audio fix choice, Drive folder in the Drive edition),
+                       so you can go AFK: render -> Topaz Proteus v4 2x (2160x2880) -> <name>.mp4 -> audio fix (if needed)
+                       Optional "Delete the AE renders when Topaz is done": the After CC render and this project's
+                       Before CC render go to the Recycle Bin (only if the Topaz file is complete),
+                       and so does the "unfixed audio" original when the audio gets fixed.
+Audio level check    - checkbox (on by default): measures the After CC audio before Topaz v4.
+                       Only if its peaks are above -1 dBTP it does what you picked with the file name:
+                       Fix audio / Don't fix / Ask me after Topaz (a pop-up then).
+                       Fix audio: the fixed file keeps your name, the original becomes "<name> - unfixed audio.mp4"
+                       (video copied, audio limited to -1 dBTP, AAC 320k). Don't fix: nothing is renamed.
+Topaz only          - run just the Topaz step on a file you already rendered
+Pause / Resume       - pause the running Topaz job (the GPU is free while paused), Resume goes on
+                       from the same frame. Nothing is lost. Works during the Topaz v3 / v4 pass.
+Cancel               - stop the running Topaz job (or Drive upload)
+
+DRIVE EDITION ONLY (the panel says "Drive edition" under the buttons)
+Set up once:
+  a. Install Google Drive for Desktop (google.com/drive/download) and sign in with the Google
+     account that has the Paraboxx and W Moments folders. They show up in G:\My Drive.
+  b. In the panel press Settings, and set "Drive folder: Paraboxx" and "Drive folder: W Moments"
+     (the "..." button opens G:\My Drive). Save.
+Then:
+- When you click Render After CC (or Topaz only > v4) you also pick the Drive folder:
+  Paraboxx, W Moments or Don't put in Drive.
+- When Topaz v4 is done (and the audio fix, if it runs), the final .mp4 is copied into that
+  folder (progress in the panel) and Google Drive for Desktop uploads it by itself
+  (its icon in the taskbar shows the upload). Keep the PC on until it's uploaded.
+- 7. Copy to Drive... puts any video you pick in one of the two folders.
+- A name that is already in the folder gets _2 (nothing is overwritten).
+
+The two render buttons first save a new numbered copy of the project (Increment and Save).
+Every button's changes can be undone with one Ctrl+Z. Files are never overwritten:
+a taken name gets _2, _3 ...
+If a render fails, close and reopen the project before rendering again.
+
+UPDATE (already have ExportFlow installed)
+From version 2.6 on: press Update in the panel (next to Settings), say yes, restart After Effects.
+The panel also looks once a day; the button then shows the new version, for example "Get 2.7".
+By hand (or from a version before 2.6), with the zip from github.com/Tetroner9/ExportFlow/releases/latest :
+1. Save your project and close After Effects. Wait for any running Topaz job to finish first.
+2. Unzip the new version and double-click install.cmd. It replaces the panel and the Topaz helper.
+3. Start After Effects. The panel keeps its place and your Settings (folders, presets, templates).
+No need to uninstall first or to load the templates again. Presets you already have are not
+replaced: to get a changed preset, delete the old .ffx from User Presets before running install.cmd.
+
+UNINSTALL
+Double-click uninstall.cmd. It removes the panel and the Topaz helper from After Effects,
+the presets install.cmd added (only if you haven't changed them), and ExportFlow's job logs.
+It never touches your projects, renders, Topaz exports, or presets you already had.
+Templates stay in After Effects; delete them by hand in Edit > Templates if you want.
+Options: uninstall.cmd -KeepPresets   uninstall.cmd -KeepLogs

@@ -1,0 +1,5 @@
+dist/
+presets/
+*.ffx
+*.aep
+Thumbs.db

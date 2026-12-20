@@ -1,0 +1,1 @@
+In After Effects: Edit > Templates > Render Settings > Save All... and Edit > Templates > Output Module > Save All... Save both files into this folder, then run make-share-zip.ps1.
