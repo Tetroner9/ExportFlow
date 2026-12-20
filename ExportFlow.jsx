@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "2.7";
+    EF.VERSION = "2.7.1";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -259,14 +259,22 @@
             finishRender(err);
         }
     }
+    EF.SETTLE_CHECKS = 4; EF.SETTLE_MS = 2000;
     EF.renderPoll = function () {
         var p = EF.pend;
         if (!p) { if (EF.pendTask) { try { app.cancelTask(EF.pendTask); } catch (e) {} EF.pendTask = 0; } return; }
         var rendering = false;
         try { rendering = app.project.renderQueue.rendering; } catch (e1) {}
         var secs = Math.round((new Date().getTime() - p.t0) / 1000);
-        if (rendering) { p.started = true; try { if (!app.disableRendering) app.disableRendering = true; } catch (e2) {} setStatus("Rendering " + p.label + " (preview off), " + mmss(secs) + ". Progress is in the Render Queue.", 0, "busy"); return; }
+        if (rendering) { p.started = true; p.idleAt = 0; try { if (!app.disableRendering) app.disableRendering = true; } catch (e2) {} setStatus("Rendering " + p.label + " (preview off), " + mmss(secs) + ". Progress is in the Render Queue.", 0, "busy"); return; }
         if (!p.started && secs < 3) return;        // give the queue a moment to start
+        // "Not rendering" can be reported while AE is still closing the render in its own undo step. Changing the
+        // project then gives "Undo group mismatch", a pop-up that holds up Topaz. So wait until AE has been idle
+        // for a while: several checks in a row AND real time (checks can come in a burst after a render).
+        var now = new Date().getTime();
+        if (!p.idleAt) { p.idleAt = now; p.idleChecks = 0; setStatus("Rendered " + p.label + ". Waiting for After Effects to finish...", 0, "busy"); }
+        p.idleChecks++;
+        if (p.idleChecks < EF.SETTLE_CHECKS || now - p.idleAt < EF.SETTLE_MS) return;
         finishRender(null);
     };
     function finishRender(err) {
@@ -346,18 +354,23 @@
         res.file = rqi.outputModule(1).file;
         res.start = rqi.timeSpanStart;
         res.frames = Math.round(rqi.timeSpanDuration * comp.frameRate);
-        var finish = function (err) {
+        var back = function () {
             undo("back to 8 bpc / None", function () {
                 setColor(8, "");
                 retick(off);
                 try { if (rqi.status === RQItemStatus.QUEUED) rqi.render = false; } catch (e) {}   // never rendered: leave it unticked
             });
+        };
+        var finish = function (err) {
             var st = null;
             try { st = rqi.status; } catch (e0) {}                 // the item was removed from the Render Queue
             res.ok = !err && st === RQItemStatus.DONE && res.file.exists && res.file.length > 0;
             res.stopped = !err && !res.ok && st === RQItemStatus.USER_STOPPED;      // you pressed Stop: not a failure
             if (!res.ok && !res.stopped) { res.error = err || ("Render ended with status " + st); EF.renderFailed = true; }
-            onDone(res);
+            // Good render: start Topaz first, then change the project. If AE shows its "Undo group mismatch"
+            // pop-up for that change, Topaz is already running and nobody has to be there to press OK.
+            if (res.ok) { try { onDone(res); } finally { back(); } }
+            else { back(); onDone(res); }
         };
         var go = function () { renderQueueAsync(label + " at " + res.color, finish); };
         if (pre) {
