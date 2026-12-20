@@ -10,7 +10,7 @@ An After Effects panel that takes a short-form video from raw clips to a finishe
 
 - Windows 10 or 11
 - After Effects 2026
-- Topaz Video 1.7 or newer, with the Proteus v3 and v4 models downloaded
+- Topaz Video 1.7 or newer, with Proteus v3 and v4 downloaded ([how to get the older v3](#get-the-proteus-models))
 - An NVIDIA graphics card (the Topaz step encodes with NVENC)
 - Your own color correction and flicker presets (`.ffx`), plus any plugins they use. Flicker synced to the beat needs Sapphire (S_Flicker).
 
@@ -26,6 +26,20 @@ An After Effects panel that takes a short-form video from raw clips to a finishe
 6. Press **Settings** and choose your export folder, Topaz folders and presets.
 
 `HOW-TO-INSTALL.txt` in the zip has the same steps in more detail.
+
+## Get the Proteus models
+
+The panel uses two versions of Proteus: **v3** before color correction and **v4** for the final file. Topaz Video hides older versions like v3 until you turn them on, and it downloads a model the first time you use it.
+
+1. Open Topaz Video and go to **File > Preferences > Application**.
+2. Turn on **Enable Previous Model Versions**. The model list now also shows the older versions.
+3. Load a short 1080x1440 clip, a second or two is enough.
+4. Choose the **Proteus** enhancement model, pick version **3**, keep the output at the original size, and export. Topaz downloads the model first, so stay online.
+5. Do the same with version **4** and the output at **2x**.
+
+To check, open `C:\ProgramData\Topaz Labs LLC\Topaz Video\models`. It should have files starting with `prob-v3-` and `prob-v4-`. If you moved the models folder, set the same folder in the panel's **Settings**.
+
+Use a 1080x1440 clip because Topaz keeps separate model files for different frame sizes. Topaz describes older versions as unsupported; see [its page on previous model versions](https://docs.topazlabs.com/topaz-video/advanced-functions/previous-model-versions).
 
 ## Workflow
 

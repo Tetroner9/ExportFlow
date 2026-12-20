@@ -4,7 +4,7 @@ ExportFlow - After Effects export panel with background Topaz Video
 WHAT YOU NEED
 - Windows 10/11, After Effects 2026
 - Topaz Video (1.7 or newer) with the Proteus v3 and v4 models downloaded
-  (open Topaz once and export any clip with Proteus v3 and v4 so the models download)
+  (see GET THE PROTEUS MODELS below; v3 is an older version that Topaz hides at first)
 - An NVIDIA graphics card (the Topaz step encodes with NVENC)
 - For the CC / Final Flicker buttons: the plugins used in those presets
   (Magic Bullet Looks, BCC Continuum, Sapphire)
@@ -28,6 +28,14 @@ INSTALL
    - Topaz models folder (default C:\ProgramData\Topaz Labs LLC\Topaz Video\models)
    - CC preset and Final Flicker preset (.ffx)
    - Render settings / Output module template names
+
+GET THE PROTEUS MODELS (once)
+1. In Topaz Video: File > Preferences > Application > turn on "Enable Previous Model Versions".
+   The model list then also shows the older versions, such as Proteus v3.
+2. Load a short 1080x1440 clip. Choose Proteus version 3, keep the original size, and export.
+   Topaz downloads the model first, so stay online.
+3. Do the same with Proteus version 4 and the output at 2x.
+Check: the Topaz models folder has files starting with prob-v3- and prob-v4-.
 
 THE BUTTONS
 1. Render Before CC  - pick the raw clips comp; renders it at 32 bpc / working space None,
