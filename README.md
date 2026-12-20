@@ -1,83 +1,109 @@
 # ExportFlow
 
-After Effects 2026 panel for the W Moments export steps, with Topaz Video running in the background (no Topaz window).
+An After Effects panel that takes a short-form video from raw clips to a finished, upscaled export. It renders from After Effects, runs Topaz Video in the background, brings the result back in, and adds your color correction and flicker, all from one docked panel.
+
+- **No Topaz window.** Topaz's own engine runs hidden, with progress, Pause and Cancel in the panel.
+- **Walk away.** The final export asks everything up front, then renders, upscales and fixes the audio by itself.
+- **Safe.** Renders are never overwritten, the render buttons save a new project version first, and each button's project edits undo with one Ctrl+Z.
+
+## Requirements
+
+- Windows 10 or 11
+- After Effects 2026
+- Topaz Video 1.7 or newer, with the Proteus v3 and v4 models downloaded
+- An NVIDIA graphics card (the Topaz step encodes with NVENC)
+- Your own color correction and flicker presets (`.ffx`), plus any plugins they use. Flicker synced to the beat needs Sapphire (S_Flicker).
+
+**Frame size:** the Topaz step outputs 3:4 vertical video, 1080x1440 before color correction and 2160x2880 for the final file. Use a 1080x1440 comp, or change the sizes in `ExportFlow_helper\topaz-run.ps1`.
 
 ## Install
 
-1. Download the zip from the [latest release](https://github.com/Tetroner9/ExportFlow/releases/latest): `ExportFlow-<version>.zip`, or `ExportFlow-Drive-<version>.zip` to also put the final video in Google Drive.
+1. Download `ExportFlow-<version>.zip` from the [latest release](https://github.com/Tetroner9/ExportFlow/releases/latest).
 2. Unzip it, close After Effects and double-click `install.cmd`.
-3. Follow the rest of `HOW-TO-INSTALL.txt` in the zip (load the output template once, allow scripts to write files, set your folders).
+3. Start After Effects and turn on **Edit > Preferences > Scripting & Expressions > Allow Scripts to Write Files and Access Network**.
+4. Load the output template once: **Edit > Templates > Output Module > Load...**, then pick `GHXZ Output.aom` from the `templates` folder.
+5. Restart After Effects, open **Window > ExportFlow.jsx** and dock it.
+6. Press **Settings** and choose your export folder, Topaz folders and presets.
 
-The CC and Final Flicker presets (`GHXZ CC_v2.ffx`, `final flicker main.ffx`) are not included. Pick your own in **Settings**.
+`HOW-TO-INSTALL.txt` in the zip has the same steps in more detail.
 
-## Update
-
-Press **Update** in the panel (next to Settings). It looks for a newer release here, shows what changed, and installs it after you say yes; then restart After Effects. The panel also looks once a day when it opens: the button then reads **Get <version>**. Settings, presets and templates are kept. Nothing is sent except a plain request to this repo's release page, and the download is checked against the SHA-256 GitHub lists for it.
-
-Versions before 2.6.1 have no working Update button: install 2.6.1 or later by hand once.
-
-## Buttons
+## Workflow
 
 | Button | What it does |
 |---|---|
-| 1. Render Before CC | Pick the raw clips comp. Increment and Save, 32 bpc + working space None, render with GHFXZ RENDER / GHXZ Output to `F:\EXPORTED`, back to 8 bpc / None. Then Topaz Proteus v3 runs in the background: `F:\EXPORTED\Topaz\topaz_<name>.mov` (the raw render is not imported into the project). |
-| 2. Import Topaz | Adds the Topaz v3 file to the comp, directly above the topmost raw clip (the topmost layer that was on during the render), at the render's start time. Changes nothing else. |
-| 3. Cut to Outro | For the comp with the Topaz clip: switches off video and audio of every layer below it (not the outro), ends the clip where the outro precomp starts, and adds the cut-off part to the outro precomp directly above its last layer (switched off), frame-aligned, with Motion Tile 250 x 250 + Mirror Edges (muted if that last layer was muted). Solo is cleared in both comps. The outro = a precomp with "outro" in its name that starts after the first frame. No outro: only the switching off. |
-| 4. Add CC | Adjustment layer "CC ghfxz v2" with `GHXZ CC_v2.ffx`, at the top of the comp (new layers always go on top, so Final Flicker / Beat Flicker added later sit above it). |
-| 5. Add Final Flicker | Ends where the outro precomp starts (also when the outro sits inside a precomp of the comp). Asks first: sync the flicker to the music's beat? **Yes**: the BeatFlicker dialog opens (pick the music layer; a "Beat Flicker" S_Flicker layer flashes on every beat; see `E:\Programming\BeatFlicker`). **No**: adjustment layer "Final Flicker" with `final flicker main.ffx` (Sapphire S_Flicker) at the top of the comp you pick. |
-| 6. Render After CC | Optional **Delete the AE renders when Topaz is done** in its pop-up: the helper checks the Topaz file has all its frames, then moves the After CC render and this project's Before CC render (if its Topaz file exists and the project doesn't use the render) to the Recycle Bin. If the audio is then fixed, the `- unfixed audio` original goes there too (after the same frame check). Checks the color options (Adobe engine, Linearize off, 1.0 gamma blend off, Compensate on) and Magic Sharp freeze layers, pick the main comp, Increment and Save, 32 bpc + sRGB IEC61966-2.1, render, back to 8 bpc / None. When you click it asks everything up front, so you can go AFK: the file name (filled in with the video title), the audio fix choice (**Fix audio** / **Don't fix** / **Ask me after Topaz**) and, in the Drive edition, the Drive folder; after the render Topaz Proteus v4 2x (2160x2880) makes `F:\EXPORTED\Topaz\<name>.mp4`. |
-| Audio level check (checkbox, on by default) | Before Topaz v4 starts, the helper measures the After CC render's audio (true peak + loudness, about a second; Topaz copies this audio unchanged). If the true peak is above **-1 dBTP**, it does what you picked with the file name (**Ask me after Topaz** = a pop-up after Topaz v4). **Fix audio**: the fixed file keeps your name (`<name>.mp4`) and the original is renamed to `<name> - unfixed audio.mp4` (kept, unless the delete option was ticked); video stream copied (no re-encode), audio limited to -1 dBTP, AAC 320k. If the original is open in another program it is left alone and the fix is saved as `<name> - audio fixed.mp4`. **Don't fix** = nothing is renamed. If the audio is fine there is no pop-up, the status line just says "Audio OK". Also applies to Topaz only > v4 After. |
-| Topaz only | Runs just the v3 or v4 Topaz step on a file you already rendered (v4 asks for the file name). |
-| Pause / Resume | Pauses the running Topaz v3 / v4 engine pass (the helper suspends Topaz's ffmpeg process, so the GPU is free) and resumes it from the same frame. Not available while starting, during the copy pass, the audio fix or an upload. |
-| Cancel | Stops the running Topaz job (or Drive upload) and removes its unfinished file. |
+| **1. Render Before CC** | Renders your raw clips comp at 32 bpc, then upscales and cleans it with Topaz Proteus v3 in the background. |
+| **2. Import Topaz** | Adds the Topaz file directly above your raw clips, lined up with them. |
+| **3. Cut to Outro** | Turns off the layers below the Topaz clip, cuts the clip where the outro starts, and puts the rest inside the outro precomp with Motion Tile. The outro precomp needs "outro" in its name. |
+| **4. Add CC** | Adds an adjustment layer with your color correction preset at the top of the comp. |
+| **5. Add Final Flicker** | Adds your flicker preset, or a flicker synced to the beat of the music. It stops where the outro starts. |
+| **6. Render After CC** | Renders the main comp at 32 bpc in sRGB, then makes the final 2x `.mp4` with Topaz Proteus v4. |
 
-The two render buttons do Increment and Save first (`name 10.aep` -> `name 11.aep`, never overwrites). Import Topaz, Add CC and Add Final Flicker only change the open project; every button's changes are one undo group (one Ctrl+Z). Renders and Topaz files never overwrite: a taken name gets `_2`, `_3`, ...
+**Render After CC** asks for these before it starts:
 
-**Magic Sharp check:** if the comp reads a comp containing BCC Magic Sharp through a frozen / time-remapped layer, it offers to replace each frozen layer's source with a still of that frame (rendered After CC as "TIFF Sequence with Alpha" into `<project folder>\ExportFlow stills`).
+- the name of the final file
+- what to do if the audio peaks too high: fix it, leave it, or ask later
+- whether to move the After Effects renders to the Recycle Bin once the Topaz file is complete
 
-**After a failed render**, AE keeps failing until the project is closed and reopened. The panel says so and puts the color back to 8 bpc / None.
+Other controls:
 
-## Topaz helper
+- **Audio level check:** measures the audio of the final render. If the true peak is above -1 dBTP, it can make a limited copy without re-encoding the video.
+- **Topaz only:** runs just the Topaz step on a file you already rendered.
+- **Pause / Resume:** frees the graphics card and continues from the same frame.
+- **Cancel:** stops the running job and removes its unfinished file.
 
-`ExportFlow_helper\launch.vbs` starts `topaz-run.ps1` hidden (via `system.callSystem`, so AE's "Warn User When Executing Files" stays on and does not pop up). The helper runs Topaz's own `ffmpeg.exe` with the `tvai_up` settings copied from the Topaz log of your manual exports, then the same second pass Topaz runs (copies the streams and adds the Topaz metadata). Job, status and log files: `%APPDATA%\ExportFlow\jobs`.
+## Update
 
-| | Before CC (v3) | After CC (v4) |
+Press **Update** in the panel. It shows what's new, installs it after you say yes, and asks you to restart After Effects. Your settings, presets and templates are kept.
+
+The panel also checks once a day when it opens. If there's a new version, the button reads **Get** and the version number. The check is a plain request to this repo's release page, and each download is verified against the SHA-256 checksum GitHub lists for it.
+
+Versions before 2.6.1 have to be updated by hand once.
+
+## Good to know
+
+- **File names:** a name that's taken gets `_2`, `_3` and so on.
+- **After a failed render**, After Effects keeps failing until you close and reopen the project. The panel tells you when this happens.
+- **BCC Magic Sharp:** it can fail when a frozen or time-remapped layer reads a comp that uses it. The panel finds frozen layers like that before the final render and offers to replace them with stills.
+- **Presets** are not included. Choose your own in Settings.
+
+<details>
+<summary><b>Topaz settings</b></summary>
+
+| | Before CC (Proteus v3) | After CC (Proteus v4) |
 |---|---|---|
-| Model | prob-3 | prob-4 |
-| Size | 1080x1440 | 2160x2880 |
-| Fix compression / Improve detail / Deblur | 84 / 82 / 15 | 100 / 100 / 40 |
+| Output size | 1080x1440 | 2160x2880 |
+| Fix compression | 84 | 100 |
+| Improve detail | 82 | 100 |
+| Deblur | 15 | 40 |
 | Container | .mov | .mp4 |
 
-Encoder for both: h264_nvenc High, constqp 18, p7, hq, no B-frames, GOP 30. Audio copied (or none if the render has no audio).
+Both use H.264 NVENC, High profile, constant QP 18, no B-frames and a GOP of 30. Audio is copied unchanged.
 
-## Change folders or presets
+`launch.vbs` starts `topaz-run.ps1` with no window, and that runs the `ffmpeg.exe` that comes with Topaz Video. Job, status and log files are in `%APPDATA%\ExportFlow\jobs`.
 
-Press **Settings** in the panel: export folder, Topaz output folder, Topaz install and models folders, CC and Final Flicker presets, and the two template names. Stored in AE's settings (section `ExportFlow`); an empty value follows the default (`F:\EXPORTED`, `F:\EXPORTED\Topaz`, the two presets in your User Presets folder).
+</details>
 
-## Drive edition 
+<details>
+<summary><b>Google Drive edition</b></summary>
 
-Same panel; the final mp4 also goes into a Google Drive (Paraboxx / W Moments folders) through **Google Drive for Desktop** on that PC. No scripts, no extra sign-in in the panel.
+`ExportFlow-Drive-<version>.zip` is the same panel, and it also copies the final `.mp4` into a Google Drive folder. You choose between two folders for each export.
 
-- Build: `make-share-zip.ps1 -Edition Drive` -> `dist\ExportFlow-Drive-<version>.zip`. Installing it over the basic ExportFlow switches that panel to the Drive edition (same file names; Settings are kept).
-- Once on that PC: install Google Drive for Desktop and sign in, then in the panel's **Settings** set **Drive folder: Paraboxx** and **Drive folder: W Moments** to those folders inside `G:\My Drive`.
-- The name dialog of Render After CC / Topaz only v4 also asks for the Drive folder (or Don't put in Drive). After Topaz v4 (and the audio fix, if one runs) the final .mp4 is copied there with progress in the panel; Drive for Desktop uploads it (its taskbar icon shows the upload). A taken name gets `_2`. **7. Copy to Drive...** copies any file you pick.
+1. Install Google Drive for Desktop and sign in.
+2. In the panel's **Settings**, set the two Drive folders to folders inside `G:\My Drive`.
 
-## Publish an update
+Google Drive for Desktop does the upload, so the panel needs no Google sign-in. **7. Copy to Drive...** copies any video you pick. Installing this edition over the standard one keeps your settings.
 
-Raise `EF.VERSION` in `ExportFlow.jsx`, then:
+</details>
 
-```powershell
-.\publish-update.ps1 -Notes "What changed"
-```
+<details>
+<summary><b>For developers</b></summary>
 
-It builds both editions without presets, pushes the code and makes the release; every panel from 2.6.1 on then offers it. `install.ps1` installs the local copy. `make-share-zip.ps1 -IncludePresets` makes a separate `-with-presets` zip to hand to someone directly (never uploaded).
+- `install.ps1` installs the local copy.
+- `make-share-zip.ps1` builds the zip. Add `-Edition Drive` for the Drive edition.
+- `publish-update.ps1 -Notes "What changed"` builds both editions, pushes the code and makes the release. Raise `EF.VERSION` in `ExportFlow.jsx` first.
 
-## Templates
-
-- **GHFXZ RENDER** (render settings): the panel recreates it automatically when it's missing (AE scripting can set every render setting; verified identical to yours).
-- **GHXZ Output** (output module): must be loaded once from `GHXZ Output.aom` (Edit > Templates > Output Module > Load...). AE scripting can't set the format, channels, depth or the ProRes 4444 XQ codec.
-- To avoid adding copies of other templates on a friend's PC, save just this one with **Save...** (not Save All) into `share-extras\templates`.
+</details>
 
 ## Uninstall
 
-`uninstall.cmd` removes the panel and helper, the presets `install.cmd` added (only if unchanged; the installer records them with a hash in `%APPDATA%\ExportFlow\install-manifest.txt`) and the job logs. Options `-KeepPresets`, `-KeepLogs`. Templates and your files are left alone.
+Close After Effects and run `uninstall.cmd` from the zip. It removes the panel, its helper files, its logs, and any unchanged presets the installer added. Your projects, renders and templates stay.

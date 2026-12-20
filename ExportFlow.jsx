@@ -1,4 +1,4 @@
-/*  ExportFlow - After Effects panel for the W Moments export steps.
+/*  ExportFlow - After Effects export panel with background Topaz Video.
     Before CC: render raw comp (32 bpc / None) -> Topaz Proteus v3 (background, no window)
                -> Import Topaz -> Add CC -> Add Final Flicker   (each its own button)
     After CC:  render main comp (32 bpc / sRGB IEC61966-2.1) -> Topaz Proteus v4 2x.
