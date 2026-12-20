@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "2.7.1";
+    EF.VERSION = "2.8";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -514,6 +514,7 @@
         if (stage === "after") { setS("after.audioChoice", getS("after.pendingAudio", "ask")); setS("after.pendingAudio", ""); }
         // Pause / Resume (Topaz passes only): the panel creates this file to pause, deletes it to resume.
         if (stage === "before" || stage === "after") kv.pause = jd + "\\" + id + ".pause";
+        if ((stage === "before" || stage === "after") && soundOn()) kv.sound = 1;   // the helper plays it when Topaz ends
         writeKV(job, kv);
         setS("activePause", kv.pause || "");
         setS("activeStatus", status.fsName);
@@ -527,6 +528,7 @@
     // ------------------------------------------------------------------ audio level check (after Topaz v4)
     EF.AUDIO_MAX_TP = -1.0;                        // highest true peak allowed (dBTP); YouTube asks for -1 or lower
     function audioCheckOn() { return getS("audioCheck", "1") !== "0"; }
+    function soundOn() { return getS("sound", "1") !== "0"; }
 
     // Shown after Topaz v4 only when the helper found the After CC render's peaks above EF.AUDIO_MAX_TP.
     function offerAudioFix(out, st) {
@@ -546,7 +548,7 @@
         bg.add("button", undefined, "Don't fix", { name: "cancel" });
         bg.add("button", undefined, "Fix audio", { name: "ok" });
         if (w.show() !== 1) {
-            setStatus("Topaz v4 done: " + decodeURI(out.name) + ". Audio not fixed (peak " + st.audioTP + " dBTP)." + getS("after.note", ""), 100, "warn");
+            setStatus("Topaz v4 done: " + decodeURI(out.name) + ". Audio not fixed (peak " + st.audioTP + " dBTP).", 100, "warn", getS("after.note", ""));
             maybeUpload(out);
             return;
         }
@@ -644,32 +646,33 @@
                 if (st8 === "done") {
                     var out = new File(st.output);
                     if (stage === "upload") {
-                        setStatus("In the " + st.driveFolder + " Drive folder: " + st.driveName + ". Google Drive for Desktop uploads it now (Drive icon in the taskbar shows progress)." + getS("after.note", ""), 100, "ok");
+                        setStatus("In the " + st.driveFolder + " Drive folder: " + st.driveName + ". Google Drive for Desktop uploads it now (Drive icon in the taskbar shows progress).", 100, "ok", getS("after.note", ""));
                     } else if (stage === "audio") {
                         setS("after.audioFixed", out.fsName);
                         setStatus("Audio fixed: " + decodeURI(out.name) + "  (peak " + st.audioTPBefore + " -> " + st.audioTP + " dBTP, " + st.audioI + " LUFS)" +
-                                  (st.unfixed ? ". Original: " + decodeURI(new File(st.unfixed).name) + (st.recycled ? " (deleted)" : "") : "") +
-                                  (st.recycleNote ? ". " + st.recycleNote : "") +
-                                  (st.message && st.message !== "Done" ? ". " + st.message : "") + getS("after.note", ""), 100, "ok");
+                                  (st.unfixed && !st.recycled ? ". Original: " + decodeURI(new File(st.unfixed).name) : "") +
+                                  (st.message && st.message !== "Done" ? ". " + st.message : ""), 100, "ok",
+                                  getS("after.note", "") + (st.recycled ? (getS("after.note", "") ? "  Also deleted: " : "Deleted: ") + decodeURI(new File(st.unfixed).name) + " (unfixed original)." : "") + (st.recycleNote ? "  " + st.recycleNote : ""));
+                        setS("after.note", getS("after.note", "") + (st.recycled ? (getS("after.note", "") ? "  Also deleted: " : "Deleted: ") + decodeURI(new File(st.unfixed).name) + "." : ""));
                         maybeUpload(out);
                     } else if (stage === "before") {
                         setS("before.topazOut", out.fsName);
                         setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + "  -> press Import Topaz", 100, "ok");
                     } else {
                         setS("after.topazOut", out.fsName);
-                        var dn = (st.recycled ? "  Deleted: " + st.recycled + "." : "") + (st.recycleNote ? "  " + st.recycleNote : "");
+                        var dn = trim((st.recycled ? "Deleted: " + st.recycled + "." : "") + (st.recycleNote ? "  " + st.recycleNote : ""));
                         setS("after.note", dn);
                         var aud = st.audioNeed === "0" && st.audioTP ? "  Audio OK (peak " + st.audioTP + " dBTP)." : "";
-                        setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + aud + dn, 100, "ok");
+                        setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + aud, 100, "ok", dn);
                         var ac = getS("after.audioChoice", "ask") || "ask";
                         setS("after.audioChoice", "");
                         if (st.audioNeed !== "1") maybeUpload(out);
                         else if (ac === "fix") {                              // answered when Render After CC was clicked
-                            setStatus(lab + " done: audio peaks at " + st.audioTP + " dBTP, fixing it (you chose Fix audio)...", 0, "busy");
+                            setStatus(lab + " done: audio peaks at " + st.audioTP + " dBTP, fixing it (you chose Fix audio)...", 0, "busy", dn);
                             try { startTopaz("audio", out, fileBase(out), 0); }
                             catch (e) { setStatus("Audio fix failed to start: " + e.toString() + uploadSkippedNote("audio"), 0, "error"); }
                         } else if (ac === "skip") {
-                            setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + ". Audio peaks at " + st.audioTP + " dBTP, not fixed (you chose Don't fix)." + dn, 100, "warn");
+                            setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + ". Audio peaks at " + st.audioTP + " dBTP, not fixed (you chose Don't fix).", 100, "warn", dn);
                             maybeUpload(out);
                         } else offerAudioFix(out, st);                      // "Ask me after Topaz": the pop-up
                     }
@@ -696,9 +699,21 @@
     };
 
     // ------------------------------------------------------------------ UI status
-    function setStatus(text, pct, kind) {
+    // Line under the status (e.g. which files were deleted), in its own color. "" = empty.
+    var NOTE_COLOR = [1, 0.55, 0.3];                  // orange: stands out, not the red of "failed"
+    function setNote(text) {
+        var ui = EF.ui;
+        if (!ui || !ui.note) return;
+        try {
+            text = trim(text || "");
+            ui.note.text = text;                     // fixed space: ScriptUI won't grow a line after the panel is laid out
+            ui.note.graphics.foregroundColor = ui.note.graphics.newPen(ui.note.graphics.PenType.SOLID_COLOR, NOTE_COLOR, 1);
+        } catch (e) {}
+    }
+    function setStatus(text, pct, kind, note) {
         var ui = EF.ui;
         if (!ui) return;
+        setNote(note);
         try {
             ui.status.text = text;
             ui.bar.value = Math.max(0, Math.min(100, pct || 0));
@@ -895,10 +910,16 @@
     // ------------------------------------------------------------------ outro precomp
     // The outro = a precomp with "outro" in its name that starts after the comp's first frame
     // ("all clips outro" spanning the whole comp is not it; "outro text" is part of one).
+    // The precomp you picked in Cut to Outro counts as the outro too, whatever its name.
     function findOutroLayer(comp) {
-        var best = null, half = comp.frameDuration / 2;
+        var best = null, half = comp.frameDuration / 2, picked = parseInt(getS("outroSrcId", ""), 10);
         for (var i = 1; i <= comp.numLayers; i++) {
             var l = comp.layer(i);
+            if (!(l.source instanceof CompItem) || !l.enabled) continue;
+            if (picked && l.source.id === picked && l.inPoint > half && l.inPoint < comp.duration - half) return l;
+        }
+        for (i = 1; i <= comp.numLayers; i++) {
+            l = comp.layer(i);
             if (!(l.source instanceof CompItem) || !l.enabled) continue;
             if (!/outro/i.test(l.name) && !/outro/i.test(l.source.name)) continue;
             if (/text|title|caption/i.test(l.name)) continue;
@@ -964,7 +985,8 @@
         var top = findTopazLayer(comp) || pickLayer("Cut to Outro", "Which layer is the imported Topaz clip? (Every layer below it is switched off.)", comp, null);
         if (!top) return;
         if (!top.source || top.source instanceof CompItem || !top.source.hasVideo) throw new Error("'" + top.name + "' is not a video clip.");
-        var outro = findOutroLayer(comp), cut = null, oc = null, why = "";
+        var outro = pickOutro(comp, top), cut = null, oc = null, why = "";
+        if (outro === false) return;                       // Cancel = nothing changed
         if (outro) {
             if (outro.stretch !== 100 || outro.timeRemapEnabled || top.stretch !== 100 || top.timeRemapEnabled)
                 throw new Error("The outro precomp or the Topaz clip is time-stretched / time-remapped, so the cut can't be lined up. Nothing was changed.");
@@ -1004,6 +1026,35 @@
         msg += " Cut at " + cut.toFixed(2) + " s";
         if (piece) setStatus(msg + "; the rest is in '" + oc.name + "'" + (under ? " above '" + under.name + "' (off)" : "") + " with Motion Tile.", 100, "ok");
         else setStatus(msg + "; " + why + ".", 100, "warn");
+    }
+
+    // Asks which precomp layer is the outro (names differ between projects). The guess is the one
+    // picked last time, else a precomp with "outro" in its name. Returns the layer, null = no outro
+    // (only switch the layers below off), false = Cancel.
+    function pickOutro(comp, top) {
+        var list = [], labels = [], guess = findOutroLayer(comp), sel = 0;
+        for (var i = 1; i <= comp.numLayers; i++) {
+            var l = comp.layer(i);
+            if (!(l.source instanceof CompItem) || l.index === top.index) continue;
+            list.push(l);
+            labels.push(i + ". " + l.name + (l.name !== l.source.name ? "  [" + l.source.name + "]" : "") + "  (from " + l.inPoint.toFixed(2) + " s" + (l.enabled ? "" : ", off") + ")");
+            if (guess && l.index === guess.index) sel = list.length - 1;
+        }
+        list.push(null); labels.push("No outro: only switch off the layers below");
+        if (!guess) sel = list.length - 1;
+        var w = new Window("dialog", "ExportFlow - Cut to Outro");
+        w.orientation = "column"; w.alignChildren = ["fill", "top"]; w.spacing = 8; w.margins = 14;
+        var t = w.add("statictext", undefined, "Which precomp is the outro? '" + top.name + "' is cut where it starts, and the rest goes into it.", { multiline: true });
+        t.preferredSize = [420, 32];
+        var dd = w.add("dropdownlist", undefined, labels); dd.preferredSize = [420, 24]; dd.selection = sel;
+        var g = w.add("group"); g.alignment = ["right", "top"];
+        g.add("button", undefined, "Cancel", { name: "cancel" });
+        g.add("button", undefined, "OK", { name: "ok" });
+        if (w.show() !== 1 || !dd.selection) return false;
+        var o = list[dd.selection.index];
+        if (o && !o.enabled) throw new Error("'" + o.name + "' is switched off. Switch it on or pick another precomp. Nothing was changed.");
+        if (o) setS("outroSrcId", o.source.id);
+        return o;
     }
 
     function findTopazLayer(comp) {
@@ -1288,6 +1339,8 @@
                 } else { g.add("statictext", undefined, "").preferredSize = [30, 22]; }
             })(rows[i]);
         }
+        var snd = w.add("checkbox", undefined, "Play a sound when Topaz is done (a different one if it fails)");
+        snd.value = soundOn();
         var note = w.add("statictext", undefined, "The two templates are the names in Edit > Templates > Render Settings / Output Module.", { multiline: true });
         note.preferredSize = [540, 18];
         var bg = w.add("group"); bg.alignment = ["fill", "top"];
@@ -1309,6 +1362,7 @@
             else if (r.k.indexOf("drive") === 0 && (!v || !new Folder(v).exists)) missing.push(r.label + (v ? ": " + v : " is not set") + "  (the folder in G:\\My Drive that Google Drive for Desktop syncs)");
         }
         if (missing.length && !confirm("These were not found:\n\n- " + missing.join("\n- ") + "\n\nSave anyway?")) return;
+        setS("sound", snd.value ? "1" : "0");
         for (var m = 0; m < rows.length; m++) {
             var val = trim(fields[rows[m].k].text);
             setS(rows[m].k, val === d[rows[m].k] ? "" : val);   // empty = follow the default
@@ -1376,7 +1430,8 @@
         var run = g.add("button", undefined, "Run"); run.preferredSize = [56, 22];
         run.helpTip = "Run just the Topaz step on a file you already rendered. Nothing is rendered in AE.";
 
-        var status = pal.add("statictext", undefined, "Ready" + (driveOn() ? "  (Drive edition " + EF.VERSION + ")" : ""), { multiline: true }); status.preferredSize = [W, 30];
+        var status = pal.add("statictext", undefined, "Ready" + (driveOn() ? "  (Drive edition)" : ""), { multiline: true }); status.preferredSize = [W, 30];
+        var note = pal.add("statictext", undefined, "", { multiline: true }); note.preferredSize = [W, 30];
         var g2 = pal.add("group"); g2.orientation = "row"; g2.spacing = 4;
         var bar = g2.add("progressbar", undefined, 0, 100); bar.preferredSize = [W - 128, 10];
         var pause = g2.add("button", undefined, "Pause"); pause.preferredSize = [60, 22]; pause.enabled = false;
@@ -1397,7 +1452,11 @@
         bset.onClick = action("Settings", doSettings);
         bupd.onClick = action("Update", doUpdate);
 
-        EF.ui = { pal: pal, status: status, bar: bar, cancel: cancel, pause: pause, update: bupd };
+        var ver = pal.add("statictext", undefined, "v" + EF.VERSION + (driveOn() ? " Drive" : "")); ver.alignment = ["left", "bottom"];
+        try { ver.graphics.font = ScriptUI.newFont(ver.graphics.font.name, "REGULAR", Math.max(9, ver.graphics.font.size - 1)); ver.graphics.foregroundColor = ver.graphics.newPen(ver.graphics.PenType.SOLID_COLOR, [0.5, 0.5, 0.5], 1); } catch (e) {}
+        ver.helpTip = "ExportFlow version. Update (top right) installs a newer one.";
+
+        EF.ui = { pal: pal, status: status, note: note, bar: bar, cancel: cancel, pause: pause, update: bupd };
         pal.onResizing = pal.onResize = function () { this.layout.resize(); };
         pal.layout.layout(true);
         if (pal instanceof Window) { pal.center(); pal.show(); }

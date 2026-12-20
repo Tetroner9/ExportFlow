@@ -112,6 +112,13 @@ function Stop-Engine {
         Start-Sleep -Milliseconds 300
     }
 }
+# sound=1 in the job (panel Settings): tada when Topaz is done, a stop sound when it fails. Waits for the
+# sound to finish (a second or two) so it isn't cut off when the helper exits.
+function Play-EndSound([bool]$ok) {
+    if ($J['sound'] -ne '1' -or ($J['stage'] -ne 'before' -and $J['stage'] -ne 'after')) { return }
+    $wav = Join-Path $env:WINDIR ('Media\' + $(if ($ok) { 'tada.wav' } else { 'Windows Critical Stop.wav' }))
+    try { if (Test-Path -LiteralPath $wav) { (New-Object Media.SoundPlayer $wav).PlaySync() } else { [Media.SystemSounds]::Asterisk.Play(); Start-Sleep 1 } } catch {}
+}
 function Fail([string]$msg, [switch]$KeepTemp) {
     Write-Log "ERROR: $msg"
     Stop-Engine
@@ -119,6 +126,7 @@ function Fail([string]$msg, [switch]$KeepTemp) {
         try { Remove-Item -LiteralPath $script:TempOut -Force; Write-Log "Removed unfinished file $script:TempOut" } catch {}
     }
     $Status.state = 'error'; $Status.message = $msg; Write-Status -Final
+    Play-EndSound $false
     exit 1
 }
 
@@ -526,6 +534,7 @@ try {
     $Status.state = 'done'; $Status.pct = 100; $Status.frame = $total; $Status.message = 'Done'
     Write-Log "Done: $final"
     Write-Status -Final
+    Play-EndSound $true
     exit 0
 }
 catch {

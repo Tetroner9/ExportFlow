@@ -49,9 +49,9 @@ Use a 1080x1440 clip because Topaz keeps separate model files for different fram
 |---|---|
 | **1. Render Before CC** | Renders your raw clips comp at 32 bpc, then upscales and cleans it with Topaz Proteus v3 in the background. |
 | **2. Import Topaz** | Adds the Topaz file directly above your raw clips, lined up with them. |
-| **3. Cut to Outro** | Turns off the layers below the Topaz clip, cuts the clip where the outro starts, and puts the rest inside the outro precomp with Motion Tile. The outro precomp needs "outro" in its name. |
+| **3. Cut to Outro** | Turns off the layers below the Topaz clip, cuts the clip where the outro starts, and puts the rest inside the outro precomp with Motion Tile. It asks which precomp is the outro (any name) and remembers your choice. |
 | **4. Add CC** | Adds an adjustment layer with your color correction preset at the top of the comp. |
-| **5. Add Final Flicker** | Adds your flicker preset, or a flicker synced to the beat of the music. It stops where the outro starts. |
+| **5. Add Final Flicker** | Adds your flicker preset, or a flicker synced to the beat of the music. It stops where the outro starts (the precomp you picked in step 3, or one with "outro" in its name). |
 | **6. Render After CC** | Renders the main comp at 32 bpc in sRGB, then makes the final 2x `.mp4` with Topaz Proteus v4. |
 
 **Render After CC** asks for these before it starts:
@@ -93,6 +93,8 @@ Before each render the panel reads the settings back from After Effects. If they
 - **After a failed render**, After Effects keeps failing until you close and reopen the project. The panel tells you when this happens.
 - **BCC Magic Sharp:** it can fail when a frozen or time-remapped layer reads a comp that uses it. The panel finds frozen layers like that before the final render and offers to replace them with stills.
 - **Presets** are not included. Choose your own in Settings.
+- **Sound:** Windows plays a sound when a Topaz run is done, and a different one if it fails. Turn it off in Settings.
+- **Status:** the panel shows progress and results at the bottom, in green when done, yellow for a warning, red when something failed and blue while working. Files the panel deleted are listed on an orange line below. The version number is at the bottom left.
 
 <details>
 <summary><b>Topaz settings</b></summary>
