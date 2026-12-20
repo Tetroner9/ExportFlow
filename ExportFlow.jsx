@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "2.6.1";
+    EF.VERSION = "2.7";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -223,6 +223,13 @@
         app.project.bitsPerChannel = bpc;
         app.project.workingSpace = space;
     }
+    // What the project is really set to, compared with what the render needs ("" = None). Null = correct.
+    function colorMismatch(bpc, space) {
+        var norm = function (s) { s = trim(s).toLowerCase(); return s === "none" ? "" : s; };
+        var b = app.project.bitsPerChannel, w = String(app.project.workingSpace);
+        if (b == bpc && norm(w) === norm(space)) return null;
+        return "needs " + bpc + " bpc / " + (space || "None") + ", After Effects has " + b + " bpc / " + (w || "None");
+    }
     // Only our item renders: other queued items are unticked and ticked back afterwards.
     function untickOthers(keep) {
         var rq = app.project.renderQueue, off = [];
@@ -329,6 +336,13 @@
             rqi = addRenderItem(comp, c.om, function (ext) { return uniqueFile(dir.fsName, safeName(comp.name), ext); }, noImport);
             off = untickOthers(rqi);
         });
+        // Never render with the wrong color: read the settings back first.
+        var wrong = colorMismatch(32, space);
+        if (wrong) {
+            undo("back to 8 bpc / None", function () { setColor(8, ""); retick(off); rqi.remove(); });
+            throw new Error("After Effects did not take the color settings for " + label + " (" + wrong + "). Nothing was rendered.");
+        }
+        res.color = "32 bpc / " + (space || "None");
         res.file = rqi.outputModule(1).file;
         res.start = rqi.timeSpanStart;
         res.frames = Math.round(rqi.timeSpanDuration * comp.frameRate);
@@ -338,11 +352,14 @@
                 retick(off);
                 try { if (rqi.status === RQItemStatus.QUEUED) rqi.render = false; } catch (e) {}   // never rendered: leave it unticked
             });
-            res.ok = !err && rqi.status === RQItemStatus.DONE && res.file.exists && res.file.length > 0;
-            if (!res.ok) { res.error = err || ("Render ended with status " + rqi.status); EF.renderFailed = true; }
+            var st = null;
+            try { st = rqi.status; } catch (e0) {}                 // the item was removed from the Render Queue
+            res.ok = !err && st === RQItemStatus.DONE && res.file.exists && res.file.length > 0;
+            res.stopped = !err && !res.ok && st === RQItemStatus.USER_STOPPED;      // you pressed Stop: not a failure
+            if (!res.ok && !res.stopped) { res.error = err || ("Render ended with status " + st); EF.renderFailed = true; }
             onDone(res);
         };
-        var go = function () { renderQueueAsync(label, finish); };
+        var go = function () { renderQueueAsync(label + " at " + res.color, finish); };
         if (pre) {
             try { pre(function (err) { if (err) finish(String(err)); else go(); }); }
             catch (e) { finish(e.toString()); }
@@ -710,6 +727,7 @@
         };
     }
     function failRender(label, res) {
+        if (res.stopped) { setStatus(label + " render stopped. Topaz was not started. Back to 8 bpc / None.", 0, "warn"); return; }
         setStatus(label + " render failed. Close and reopen the project before rendering again.", 0, "error");
         alert("ExportFlow: the " + label + " render failed.\n\n" + res.error +
               "\n\nAfter a failed render, After Effects keeps failing until the project is closed and reopened. " +
@@ -1322,7 +1340,7 @@
         sep();
         head("AFTER CC");
         var b5 = btn("6. Render After CC", "Checks color settings and Magic Sharp freeze layers, Increment and Save, pick the main comp, render at 32 bpc / sRGB IEC61966-2.1 with the same templates, go back to 8 bpc / None. Then Topaz Proteus v4 2x (2160x2880) runs in the background. When you click it asks everything up front: the .mp4 file name (filled in with the video title), what to do if the audio peaks too high (Fix audio / Don't fix / Ask me after Topaz)" + (driveOn() ? ", the Drive folder" : "") + " and whether to delete the AE renders once Topaz is done, so you can walk away while it renders, runs Topaz" + (driveOn() ? ", fixes the audio and uploads." : " and fixes the audio.") );
-        info("Asks name, audio fix, " + (driveOn() ? "folder, " : "") + "delete up front\n> render > Topaz v4 2x .mp4 (go AFK)");
+        info("Final: 32 bpc / sRGB IEC61966-2.1 (checked)\n> Topaz v4 2x .mp4. Asks all first (go AFK)");
         var acb = pal.add("checkbox", undefined, "Audio level check (fix only if needed)");
         acb.value = audioCheckOn();
         acb.helpTip = "On: the After CC render's audio is measured before Topaz v4 starts (true peak + loudness, about a second). " +

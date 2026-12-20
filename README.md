@@ -37,7 +37,9 @@ The panel uses two versions of Proteus: **v3** before color correction and **v4*
 4. Choose the **Proteus** enhancement model, pick version **3**, keep the output at the original size, and export. Topaz downloads the model first, so stay online.
 5. Do the same with version **4** and the output at **2x**.
 
-To check, open `C:\ProgramData\Topaz Labs LLC\Topaz Video\models`. It should have files starting with `prob-v3-` and `prob-v4-`. If you moved the models folder, set the same folder in the panel's **Settings**.
+To check, add or remove models, go to **File > Model Manager** and find **Proteus v3** and **v4** in the list. Tick a model to download it, untick it to remove it, then press **Confirm**.
+
+You can also look in `C:\ProgramData\Topaz Labs LLC\Topaz Video\models`, which should have files starting with `prob-v3-` and `prob-v4-`. If you moved the models folder, set the same folder in the panel's **Settings**.
 
 Use a 1080x1440 clip because Topaz keeps separate model files for different frame sizes. Topaz describes older versions as unsupported; see [its page on previous model versions](https://docs.topazlabs.com/topaz-video/advanced-functions/previous-model-versions).
 
@@ -72,6 +74,18 @@ Press **Update** in the panel. It shows what's new, installs it after you say ye
 The panel also checks once a day when it opens. If there's a new version, the button reads **Get** and the version number. The check is a plain request to this repo's release page, and each download is verified against the SHA-256 checksum GitHub lists for it.
 
 Versions before 2.6.1 have to be updated by hand once.
+
+## Color settings
+
+The panel switches the project's color settings by itself for each render, then puts them back. You don't need to change anything in **File > Project Settings > Color**.
+
+| | Bit depth | Working color space |
+|---|---|---|
+| While editing | 8 bpc | None |
+| Render Before CC | 32 bpc | None |
+| **Render After CC (final)** | **32 bpc** | **sRGB IEC61966-2.1** |
+
+Before each render the panel reads the settings back from After Effects. If they don't match this table, it stops and tells you instead of rendering with the wrong color.
 
 ## Good to know
 
