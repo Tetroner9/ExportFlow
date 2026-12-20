@@ -14,7 +14,7 @@ The CC and Final Flicker presets (`GHXZ CC_v2.ffx`, `final flicker main.ffx`) ar
 
 Press **Update** in the panel (next to Settings). It looks for a newer release here, shows what changed, and installs it after you say yes; then restart After Effects. The panel also looks once a day when it opens: the button then reads **Get <version>**. Settings, presets and templates are kept. Nothing is sent except a plain request to this repo's release page, and the download is checked against the SHA-256 GitHub lists for it.
 
-Versions before 2.6 have no Update button: install 2.6 or later by hand once.
+Versions before 2.6.1 have no working Update button: install 2.6.1 or later by hand once.
 
 ## Buttons
 
@@ -70,7 +70,7 @@ Raise `EF.VERSION` in `ExportFlow.jsx`, then:
 .\publish-update.ps1 -Notes "What changed"
 ```
 
-It builds both editions without presets, pushes the code and makes the release; every panel from 2.6 on then offers it. `install.ps1` installs the local copy. `make-share-zip.ps1 -IncludePresets` makes a separate `-with-presets` zip to hand to someone directly (never uploaded).
+It builds both editions without presets, pushes the code and makes the release; every panel from 2.6.1 on then offers it. `install.ps1` installs the local copy. `make-share-zip.ps1 -IncludePresets` makes a separate `-with-presets` zip to hand to someone directly (never uploaded).
 
 ## Templates
 

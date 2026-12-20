@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "2.6";
+    EF.VERSION = "2.6.1";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -735,16 +735,19 @@
     function startUpdate(mode, quiet) {
         var launcher = new File(helperDir().fsName + "\\launch.vbs"), ps = new File(helperDir().fsName + "\\update.ps1");
         if (!launcher.exists || !ps.exists) throw new Error("Updater not found in " + helperDir().fsName + ". Reinstall ExportFlow.");
-        var base = jobsDir().fsName + "\\update", job = new File(base + ".job.txt"), status = new File(base + ".status.txt");
+        var old = jobsDir().getFiles("update_*.txt"), now = new Date().getTime();
+        for (var i = 0; i < old.length; i++) try { if (now - old[i].modified.getTime() > 900000) old[i].remove(); } catch (e0) {}
+        // Own files per run: the daily check and a click must never read each other's answer.
+        var base = jobsDir().fsName + "\\update_" + new Date().getTime() + "_" + mode, job = new File(base + ".job.txt"), status = new File(base + ".status.txt");
         writeKV(status, { state: "queued" });
         writeKV(job, { mode: mode, current: EF.VERSION, edition: EF.EDITION, panels: HERE.fsName, status: status.fsName });
-        EF.upd = { file: status, mode: mode, quiet: quiet, t0: new Date().getTime() };
+        EF.upd = { file: status, job: job, mode: mode, quiet: quiet, t0: new Date().getTime() };
         system.callSystem('wscript.exe "' + launcher.fsName + '" "' + job.fsName + '" update.ps1');
         if (EF.updTask) { try { app.cancelTask(EF.updTask); } catch (e) {} }
         EF.updTask = app.scheduleTask("$.global.ExportFlow.pollUpdate()", 700, true);
     }
     EF.pollUpdate = function () {
-        var u = EF.upd, stop = function () { try { app.cancelTask(EF.updTask); } catch (e) {} EF.updTask = 0; EF.upd = null; };
+        var u = EF.upd, stop = function () { try { app.cancelTask(EF.updTask); } catch (e) {} EF.updTask = 0; EF.upd = null; if (u) { try { u.file.remove(); u.job.remove(); } catch (e2) {} } };
         try {
             if (!u) { stop(); return; }
             var st = readKV(u.file);
@@ -757,7 +760,7 @@
             if (st.installed === "1") EF.updInstalled = true;
             showUpdate();
             if (u.quiet) return;
-            if (st.state === "error") { setStatus("Update failed: " + st.message + ".", 0, "error"); return; }
+            if (st.state === "error") { setStatus("Update failed: " + String(st.message).replace(/\.+$/, "") + ".", 0, "error"); return; }
             if (u.mode === "install") {
                 if (st.installed === "1") { setStatus("ExportFlow " + st.latest + " is installed. Restart After Effects to use it.", 100, "ok"); alert("ExportFlow " + st.latest + " is installed.\n\nSave your project and restart After Effects to use it. Your settings are kept."); }
                 else setStatus("ExportFlow is up to date (" + EF.VERSION + ").", 100, "ok");

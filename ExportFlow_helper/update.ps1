@@ -23,9 +23,16 @@ function Get-PanelVersion([string]$file) {
     $m = Select-String -LiteralPath $file -Pattern 'EF\.VERSION = "([\d.]+)"' | Select-Object -First 1
     if ($m) { return $m.Matches[0].Groups[1].Value }
 }
+# .NET instead of Get-FileHash / Expand-Archive: those live in modules that can be missing here when AE was
+# started from PowerShell 7 (inherited module path).
+function Get-Sha256([string]$file) {
+    $sha = [Security.Cryptography.SHA256]::Create(); $fs = [IO.File]::OpenRead($file)
+    try { return ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace '-', '') } finally { $fs.Dispose(); $sha.Dispose() }
+}
 $tmp = $null
 try {
     Write-Status
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $hdr = @{ 'User-Agent' = 'ExportFlow-updater'; 'Accept' = 'application/vnd.github+json' }
     try { $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $hdr -TimeoutSec 20 }
@@ -45,9 +52,9 @@ try {
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'ExportFlow-updater' } -TimeoutSec 120
         # GitHub lists each file's SHA-256: the download must match it.
         if ([string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'GitHub gave no checksum for the file, so it was not installed' }
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $matches[1]) { throw 'The download is damaged (checksum differs), nothing was installed' }
+        if ((Get-Sha256 $zip) -ne $matches[1]) { throw 'The download is damaged (checksum differs), nothing was installed' }
         $dir = Join-Path $tmp 'pkg'
-        Expand-Archive -LiteralPath $zip -DestinationPath $dir
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
         if ((Get-PanelVersion (Join-Path $dir 'ExportFlow.jsx')) -ne $ver) { throw 'The download is not the expected version, nothing was installed' }
         # panels = <Support Files>\Scripts\ScriptUI Panels. install.ps1 asks for admin rights itself if needed.
         $support = Split-Path (Split-Path $J['panels'] -Parent) -Parent
