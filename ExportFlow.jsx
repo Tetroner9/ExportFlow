@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "2.8";
+    EF.VERSION = "2.9";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -836,6 +836,49 @@
         startUpdate("check", true);
     }
 
+    // ------------------------------------------------------------------ what's new (once after an update)
+    // ExportFlow_helper\\changelog.txt: a version number alone on a line, then its "- " lines, newest first.
+    // Lists every version after the one last seen. A palette, not a dialog: it never blocks After Effects.
+    function newsSince(seen) {
+        var f = new File(helperDir().fsName + "\\changelog.txt"), out = [], on = false;
+        f.encoding = "UTF-8";
+        if (!f.exists || !f.open("r")) return "";
+        while (!f.eof) {
+            var l = trim(f.readln());
+            if (/^\d+(\.\d+)+$/.test(l)) {
+                on = !newerThan(l, EF.VERSION) && (seen ? newerThan(l, seen) : l === EF.VERSION);
+                if (on) out.push((out.length ? "\r\n" : "") + "VERSION " + l);
+            } else if (on && l) out.push(l);
+        }
+        f.close();
+        return out.join("\r\n");
+    }
+    function checkNews() {
+        var seen = getS("seenVersion", "");
+        // No seenVersion: a first install (nothing to announce), or an update from 2.8 or older, which left other settings.
+        var usedBefore = seen || getS("updDay", "") || getS("before.compId", "") || getS("after.compId", "");
+        if (usedBefore && (!seen || newerThan(EF.VERSION, seen))) app.scheduleTask("$.global.ExportFlow.showNews()", 1500, false);
+        else if (seen !== EF.VERSION) setS("seenVersion", EF.VERSION);
+    }
+    EF.showNews = function () {
+        try {
+            if (EF.newsWin) return;
+            var seen = getS("seenVersion", ""), text = newsSince(seen);
+            if (!text) { setS("seenVersion", EF.VERSION); return; }
+            var w = EF.newsWin = new Window("palette", "ExportFlow - What's new");
+            w.orientation = "column"; w.alignChildren = ["fill", "top"]; w.spacing = 8; w.margins = 14;
+            var h = w.add("statictext", undefined, "ExportFlow was updated " + (seen ? "from " + seen + " " : "") + "to " + EF.VERSION);
+            try { h.graphics.font = ScriptUI.newFont(h.graphics.font.name, "BOLD", h.graphics.font.size + 2); } catch (e0) {}
+            var t = w.add("edittext", undefined, text, { multiline: true, readonly: true, scrolling: true });
+            t.preferredSize = [460, Math.min(320, 70 + Math.ceil(text.length / 70) * 17 + text.split("\n").length * 6)];
+            var ok = w.add("button", undefined, "OK", { name: "ok" }); ok.alignment = ["right", "top"];
+            ok.onClick = function () { w.close(); };
+            w.onClose = function () { setS("seenVersion", EF.VERSION); EF.newsWin = null; };   // shown again next time if AE quits first
+            w.center(); w.show();
+            ok.active = true;
+        } catch (e) { EF.newsWin = null; }                 // never let the announcement get in the way
+    };
+
     // ------------------------------------------------------------------ button actions
     function doRenderBefore() {
         if (!needProject()) return;
@@ -1464,6 +1507,7 @@
         // Resume showing progress if a Topaz job is still running (panel reopened).
         if (topazRunning()) EF.startPolling();
         showUpdate();
+        try { checkNews(); } catch (e1) {}               // before the daily check: that one leaves a setting checkNews looks at
         try { dailyUpdateCheck(); } catch (e) {}         // offline or blocked: no message
         return pal;
     }

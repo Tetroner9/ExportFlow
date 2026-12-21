@@ -1,0 +1,26 @@
+ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
+Format: the version number alone on a line, then one "- " line per change. Newest version first.
+
+2.9
+- New: after an update, a "What's new" window lists what changed. If you skipped versions, it lists all of them.
+
+2.8
+- 3. Cut to Outro asks which precomp is the outro, so it works whatever the precomp is called. It suggests one with "outro" in its name and remembers your choice, also for 5. Add Final Flicker.
+- A sound plays when a Topaz run is done (tada), and a different one if it fails. You can turn it off in Settings.
+- Files the panel deleted now show on their own orange line under the green "done" line.
+- The version number is at the bottom left of the panel.
+
+2.7.1
+- Topaz now starts right after a good render, before the panel changes the project back to 8 bpc / None. If After Effects shows its "Undo group mismatch" pop-up at that moment, Topaz is already running and no longer waits for you to press OK.
+- The panel waits about 2 seconds after a render for After Effects to finish before it changes anything, to make that pop-up less likely.
+
+2.7
+- The final render's color is now checked: it only renders if After Effects is really at 32 bpc / sRGB IEC61966-2.1.
+- The panel shows the color space under Render After CC and while rendering.
+- Stopping a render yourself is no longer reported as a failed render.
+- Install guide: how to get the older Proteus v3 model.
+
+2.6.1
+- New Update button: get new versions from inside the panel.
+- Cut to Outro: the clip in the outro is no longer left solo.
+- The delete option in Render After CC also removes the unfixed audio copy.

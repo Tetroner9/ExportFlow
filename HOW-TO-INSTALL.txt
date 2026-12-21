@@ -92,6 +92,7 @@ If a render fails, close and reopen the project before rendering again.
 UPDATE (already have ExportFlow installed)
 From version 2.6.1 on: press Update in the panel (next to Settings), say yes, restart After Effects.
 The panel also looks once a day; the button then shows the new version, for example "Get 2.7".
+After the restart a "What's new" window lists what changed (once per update).
 By hand (or from a version before 2.6.1), with the zip from github.com/Tetroner9/ExportFlow/releases/latest :
 1. Save your project and close After Effects. Wait for any running Topaz job to finish first.
 2. Unzip the new version and double-click install.cmd. It replaces the panel and the Topaz helper.

@@ -71,6 +71,8 @@ Other controls:
 
 Press **Update** in the panel. It shows what's new, installs it after you say yes, and asks you to restart After Effects. Your settings, presets and templates are kept.
 
+After the restart, a **What's new** window lists the changes, including those of any versions you skipped. It shows once per update.
+
 The panel also checks once a day when it opens. If there's a new version, the button reads **Get** and the version number. The check is a plain request to this repo's release page, and each download is verified against the SHA-256 checksum GitHub lists for it.
 
 Versions before 2.6.1 have to be updated by hand once.
@@ -130,7 +132,7 @@ Google Drive for Desktop does the upload, so the panel needs no Google sign-in. 
 
 - `install.ps1` installs the local copy.
 - `make-share-zip.ps1` builds the zip. Add `-Edition Drive` for the Drive edition.
-- `publish-update.ps1 -Notes "What changed"` builds both editions, pushes the code and makes the release. Raise `EF.VERSION` in `ExportFlow.jsx` first.
+- `publish-update.ps1` builds both editions, pushes the code and makes the release. First raise `EF.VERSION` in `ExportFlow.jsx` and add that version's changes at the top of `ExportFlow_helper\changelog.txt`. They become the release notes and the panel's What's new window. Fixes only: `2.9` to `2.9.1`. Something new: `2.8` to `2.9`, and `2.9` to `3.0`.
 
 </details>
 
