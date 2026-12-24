@@ -8,6 +8,7 @@
 #   stage=before|after     input=<rendered file>     outDir=<folder>
 #   baseName=<file name without extension>            totalFrames=<n>
 #   status=<status file>   cancel=<cancel flag file>  log=<log file>
+#   workDir=<folder>       (optional) for the working file and an "unfixed audio" original; default outDir
 #
 # Rules: never overwrites a file (finds a free name), only deletes its own temp file.
 
@@ -170,6 +171,12 @@ function Invoke-Probe([string[]]$probeArgs) {
     finally { $ErrorActionPreference = $old }
 }
 
+function Get-WorkDir([string]$outDir) {
+    if (-not $J['workDir']) { return $outDir }
+    if (-not (Test-Path -LiteralPath $J['workDir'])) { New-Item -ItemType Directory -Path $J['workDir'] | Out-Null }
+    return $J['workDir']
+}
+
 function Test-Cancel { return ($J['cancel'] -and (Test-Path -LiteralPath $J['cancel'])) }
 
 function Format-Db([double]$v) { return $v.ToString('0.0', $Inv) }
@@ -220,7 +227,8 @@ function Invoke-AudioFix {
     $n = 2
     while (Test-Path -LiteralPath $final) { $final = Join-Path $outDir ("{0}_{1}.mp4" -f $base, $n); $n++ }
     $Status.output = if ($swap) { $inFile } else { $final }
-    do { $temp = Join-Path $outDir ("{0}.mp4" -f (Get-Random -Minimum 100000000 -Maximum 999999999)) } while (Test-Path -LiteralPath $temp)
+    $work = Get-WorkDir $outDir
+    do { $temp = Join-Path $work ("{0}.mp4" -f (Get-Random -Minimum 100000000 -Maximum 999999999)) } while (Test-Path -LiteralPath $temp)
 
     $before = Measure-Audio $inFile
     if (-not $before) { Fail "Could not read the audio of $inFile (no audio stream?)" }
@@ -266,9 +274,9 @@ function Invoke-AudioFix {
         # then give the fixed file the original name.
         $ext = [IO.Path]::GetExtension($inFile)
         $ub = [IO.Path]::GetFileNameWithoutExtension($inFile) + ' - unfixed audio'
-        $unfixed = Join-Path $outDir "$ub$ext"
+        $unfixed = Join-Path $work "$ub$ext"
         $n = 2
-        while (Test-Path -LiteralPath $unfixed) { $unfixed = Join-Path $outDir ("{0}_{1}{2}" -f $ub, $n, $ext); $n++ }
+        while (Test-Path -LiteralPath $unfixed) { $unfixed = Join-Path $work ("{0}_{1}{2}" -f $ub, $n, $ext); $n++ }
         $renamed = $false
         for ($t = 0; $t -lt 20 -and -not $renamed; $t++) {
             try { Move-Item -LiteralPath $inFile -Destination $unfixed -ErrorAction Stop; $renamed = $true } catch { Start-Sleep -Milliseconds 250 }
@@ -445,7 +453,8 @@ try {
     $Status.output = $final
 
     # Temp file for pass 1 (a random number name, like Topaz does)
-    do { $temp = Join-Path $outDir ("{0}.{1}" -f (Get-Random -Minimum 100000000 -Maximum 999999999), $S.Ext) } while (Test-Path -LiteralPath $temp)
+    $work = Get-WorkDir $outDir
+    do { $temp = Join-Path $work ("{0}.{1}" -f (Get-Random -Minimum 100000000 -Maximum 999999999), $S.Ext) } while (Test-Path -LiteralPath $temp)
 
     $progressFile = "$StatusFile.progress"
     if (Test-Path -LiteralPath $progressFile) { Remove-Item -LiteralPath $progressFile }

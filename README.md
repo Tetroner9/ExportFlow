@@ -57,8 +57,11 @@ Use a 1080x1440 clip because Topaz keeps separate model files for different fram
 **Render After CC** asks for these before it starts:
 
 - the name of the final file
+- which channel it's for, if you set up channels (see below)
 - what to do if the audio peaks too high: fix it, leave it, or ask later
 - whether to move the After Effects renders to the Recycle Bin once the Topaz file is complete
+
+**Channels (optional).** If you make videos for more than one channel, type their names in **Settings > Channels**, separated by commas, for example `Channel A, Channel B`. Each name is a folder inside your export folder, created when it's first needed. The panel then asks which channel each video is for and puts the finished `.mp4` in that folder. An "unfixed audio" copy stays in the Topaz folder. Leave the field empty and everything goes to the Topaz folder, without the question.
 
 Other controls:
 

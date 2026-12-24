@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "2.9";
+    EF.VERSION = "3.0";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -39,11 +39,12 @@
             om: "GHXZ Output",
             ccPreset: presets + "GHXZ CC_v2.ffx",
             flickerPreset: presets + "final flicker main.ffx",
+            channels: "",                                          // e.g. "Channel A, Channel B": see channelList
             driveParaboxx: "",                                     // e.g. G:\My Drive\Paraboxx (Drive edition)
             driveWMoments: ""
         };
     }
-    var SETTING_KEYS = ["exportDir", "topazDir", "topazApp", "topazModels", "rs", "om", "ccPreset", "flickerPreset", "driveParaboxx", "driveWMoments"];
+    var SETTING_KEYS = ["exportDir", "topazDir", "topazApp", "topazModels", "rs", "om", "ccPreset", "flickerPreset", "channels", "driveParaboxx", "driveWMoments"];
     function cfg() {
         var d = defaults(), c = {};
         for (var i = 0; i < SETTING_KEYS.length; i++) { var k = SETTING_KEYS[i]; c[k] = getS(k, "") || d[k]; }
@@ -51,6 +52,17 @@
         c.afterSpace = "sRGB IEC61966-2.1";
         return c;
     }
+
+    // Channels from Settings (comma separated). Each is a folder in the export folder; Render After CC asks
+    // which one gets the finished .mp4. None set = no question, the file stays in the Topaz folder.
+    function channelList() {
+        var parts = cfg().channels.split(","), out = [];
+        for (var i = 0; i < parts.length; i++) { var n = safeName(parts[i]); if (trim(parts[i]) && n) out.push(n); }
+        return out;
+    }
+    function channelFolder(name) { return new Folder(cfg().exportDir + "\\" + name); }
+    // " in <channel>" for the status line, when the file is not in the Topaz folder.
+    function whereNote(f) { return f.parent.fsName.toLowerCase() === new Folder(cfg().topazDir).fsName.toLowerCase() ? "" : " in " + decodeURI(f.parent.name); }
 
     var HERE = File($.fileName).parent;
     function helperDir() { return new Folder(HERE.fsName + "\\ExportFlow_helper"); }
@@ -486,6 +498,14 @@
             engineDir: c.topazApp, modelDir: c.topazModels,
             status: status.fsName, cancel: jd + "\\" + id + ".cancel", log: jd + "\\" + id + ".log.txt"
         };
+        // Channel picked with the file name: the finished .mp4 goes there. Topaz's working file and an unfixed
+        // audio original stay in the Topaz folder (workDir), so a channel folder only gets finished videos.
+        if (stage === "after") {
+            var chn = getS("after.pendingChannel", "");
+            setS("after.pendingChannel", "");
+            if (chn) kv.outDir = channelFolder(chn).fsName;
+        }
+        if (stage === "after" || stage === "audio") kv.workDir = c.topazDir;
         // Audio level check: the helper measures the After CC render before Topaz starts (it takes a second).
         if (stage === "after" && audioCheckOn()) kv.audioCheck = 1;
         if (stage === "after" || stage === "audio") kv.audioMaxTP = EF.AUDIO_MAX_TP;
@@ -540,7 +560,7 @@
             "Peaks above " + EF.AUDIO_MAX_TP + " dBTP can clip when YouTube re-encodes the audio.\n\n" +
             "Fix audio:\n" +
             "  - the fixed video is saved as \"" + base + ".mp4\" (your name)\n" +
-            "  - the original is renamed to \"" + base + " - unfixed audio.mp4\" " + (getS("after.delUnfixed", "") === "1" ? "and goes to the Recycle Bin" : "(kept, not deleted)") + "\n" +
+            "  - the original is renamed to \"" + base + " - unfixed audio.mp4\" " + (getS("after.delUnfixed", "") === "1" ? "and goes to the Recycle Bin" : "(kept in the Topaz folder)") + "\n" +
             "  - video copied as it is (no re-encode), audio limited to " + EF.AUDIO_MAX_TP + " dBTP, AAC 320k\n\n" +
             "Don't fix = nothing changes, the file keeps its name.", { multiline: true });
         t.preferredSize = [470, 170];
@@ -548,7 +568,7 @@
         bg.add("button", undefined, "Don't fix", { name: "cancel" });
         bg.add("button", undefined, "Fix audio", { name: "ok" });
         if (w.show() !== 1) {
-            setStatus("Topaz v4 done: " + decodeURI(out.name) + ". Audio not fixed (peak " + st.audioTP + " dBTP).", 100, "warn", getS("after.note", ""));
+            setStatus("Topaz v4 done: " + decodeURI(out.name) + whereNote(out) + ". Audio not fixed (peak " + st.audioTP + " dBTP).", 100, "warn", getS("after.note", ""));
             maybeUpload(out);
             return;
         }
@@ -649,7 +669,7 @@
                         setStatus("In the " + st.driveFolder + " Drive folder: " + st.driveName + ". Google Drive for Desktop uploads it now (Drive icon in the taskbar shows progress).", 100, "ok", getS("after.note", ""));
                     } else if (stage === "audio") {
                         setS("after.audioFixed", out.fsName);
-                        setStatus("Audio fixed: " + decodeURI(out.name) + "  (peak " + st.audioTPBefore + " -> " + st.audioTP + " dBTP, " + st.audioI + " LUFS)" +
+                        setStatus("Audio fixed: " + decodeURI(out.name) + whereNote(out) + "  (peak " + st.audioTPBefore + " -> " + st.audioTP + " dBTP, " + st.audioI + " LUFS)" +
                                   (st.unfixed && !st.recycled ? ". Original: " + decodeURI(new File(st.unfixed).name) : "") +
                                   (st.message && st.message !== "Done" ? ". " + st.message : ""), 100, "ok",
                                   getS("after.note", "") + (st.recycled ? (getS("after.note", "") ? "  Also deleted: " : "Deleted: ") + decodeURI(new File(st.unfixed).name) + " (unfixed original)." : "") + (st.recycleNote ? "  " + st.recycleNote : ""));
@@ -663,7 +683,7 @@
                         var dn = trim((st.recycled ? "Deleted: " + st.recycled + "." : "") + (st.recycleNote ? "  " + st.recycleNote : ""));
                         setS("after.note", dn);
                         var aud = st.audioNeed === "0" && st.audioTP ? "  Audio OK (peak " + st.audioTP + " dBTP)." : "";
-                        setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + aud, 100, "ok", dn);
+                        setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + whereNote(out) + "." + aud, 100, "ok", dn);
                         var ac = getS("after.audioChoice", "ask") || "ask";
                         setS("after.audioChoice", "");
                         if (st.audioNeed !== "1") maybeUpload(out);
@@ -672,7 +692,7 @@
                             try { startTopaz("audio", out, fileBase(out), 0); }
                             catch (e) { setStatus("Audio fix failed to start: " + e.toString() + uploadSkippedNote("audio"), 0, "error"); }
                         } else if (ac === "skip") {
-                            setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + ". Audio peaks at " + st.audioTP + " dBTP, not fixed (you chose Don't fix).", 100, "warn", dn);
+                            setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + whereNote(out) + ". Audio peaks at " + st.audioTP + " dBTP, not fixed (you chose Don't fix).", 100, "warn", dn);
                             maybeUpload(out);
                         } else offerAudioFix(out, st);                      // "Ask me after Topaz": the pop-up
                     }
@@ -1276,22 +1296,37 @@
     }
 
     function askTopazName(def, src) {
-        setS("after.pendingRecycle", ""); setS("after.recycleBefore", "");
-        var dir = cfg().topazDir;
+        setS("after.pendingRecycle", ""); setS("after.recycleBefore", ""); setS("after.pendingChannel", "");
+        var chans = channelList(), chDd = null;
+        // Folder for the picked answer; null = nothing picked yet.
+        var outFolder = function () {
+            if (!chDd) return new Folder(cfg().topazDir);
+            if (!chDd.selection) return null;
+            return chDd.selection.index < chans.length ? channelFolder(chans[chDd.selection.index]) : new Folder(cfg().topazDir);
+        };
         var w = new Window("dialog", "ExportFlow - Topaz After CC file name");
         w.orientation = "column"; w.alignChildren = ["fill", "top"]; w.spacing = 8; w.margins = 14;
         var what = src ? "Topaz v4 (2x, 2160x2880) will run on " + decodeURI(src.name) + "."
                        : "After the AE render, Topaz v4 (2x, 2160x2880) starts by itself with this name.";
-        var t = w.add("statictext", undefined, what + "\nName of the .mp4 in " + dir + ":", { multiline: true });
+        var t = w.add("statictext", undefined, what + "\nName of the .mp4" + (chans.length ? "" : " in " + cfg().topazDir) + ":", { multiline: true });
         t.preferredSize = [420, 34];
         var g = w.add("group"); g.orientation = "row"; g.spacing = 4;
         var e = g.add("edittext", undefined, def); e.preferredSize = [372, 24];
         g.add("statictext", undefined, ".mp4");
-        var note = w.add("statictext", undefined, " "); note.preferredSize = [420, 18];
+        if (chans.length) {
+            // Never pre-picked: a finished video must not land in the wrong channel because nobody looked.
+            var cg = w.add("group"); cg.orientation = "row"; cg.spacing = 6;
+            cg.add("statictext", undefined, "Which channel is it for?");
+            chDd = cg.add("dropdownlist", undefined, chans.concat(["None (Topaz folder)"])); chDd.preferredSize = [190, 22];
+        }
+        var note = w.add("statictext", undefined, " ", { multiline: true }); note.preferredSize = [420, chans.length ? 48 : 18];
         var check = function () {
-            var n = safeName(e.text);
-            note.text = new File(dir + "\\" + n + ".mp4").exists ? "A file with this name exists; it will be saved as " + n + "_2.mp4 (never overwritten)." : " ";
+            var n = safeName(e.text.replace(/\.mp4$/i, "")), d = outFolder();
+            note.text = !d ? "Pick a channel. The finished video goes to its folder." :
+                        (chDd ? "Goes to " + d.fsName + ". " : "") +
+                        (new File(d.fsName + "\\" + n + ".mp4").exists ? "A file with this name exists there; it will be saved as " + n + "_2.mp4 (never overwritten)." : " ");
         };
+        if (chDd) chDd.onChange = check;
         e.onChanging = check;
         check();
         var pickAudio = addAudioRow(w);
@@ -1299,9 +1334,16 @@
         var pickDel = src ? null : addDeleteRow(w);
         var bg = w.add("group"); bg.alignment = ["right", "top"];
         bg.add("button", undefined, "Cancel", { name: "cancel" });
-        bg.add("button", undefined, src ? "Start Topaz" : "Render", { name: "ok" });
+        var go = bg.add("button", undefined, src ? "Start Topaz" : "Render", { name: "ok" });
+        go.onClick = function () {
+            var d = outFolder();
+            if (!d) { alert("Pick which channel this video is for."); return; }
+            if (chDd && !d.exists && !d.create()) { alert("This folder can't be created:\n" + d.fsName + "\n\nCheck the export folder in Settings."); return; }
+            w.close(1);
+        };
         e.active = true;
         if (w.show() !== 1) return null;
+        if (chDd && chDd.selection.index < chans.length) setS("after.pendingChannel", chans[chDd.selection.index]);
         var up = pickCh ? pickCh() : "";
         if (up && !new Folder(channelDir(up)).exists) {
             if (!confirm("The " + channelLabel(up) + " Drive folder is not set or not found" + (channelDir(up) ? " (" + channelDir(up) + ")" : "") +
@@ -1355,7 +1397,8 @@
             { k: "ccPreset", label: "CC preset (.ffx)", kind: "file" },
             { k: "flickerPreset", label: "Final Flicker preset (.ffx)", kind: "file" },
             { k: "rs", label: "Render settings template", kind: "text" },
-            { k: "om", label: "Output module template", kind: "text" }
+            { k: "om", label: "Output module template", kind: "text" },
+            { k: "channels", label: "Channels (comma separated)", kind: "text" }
         ];
         if (driveOn()) {
             rows.push({ k: "driveParaboxx", label: "Drive folder: Paraboxx", kind: "folder" });
@@ -1384,8 +1427,9 @@
         }
         var snd = w.add("checkbox", undefined, "Play a sound when Topaz is done (a different one if it fails)");
         snd.value = soundOn();
-        var note = w.add("statictext", undefined, "The two templates are the names in Edit > Templates > Render Settings / Output Module.", { multiline: true });
-        note.preferredSize = [540, 18];
+        var note = w.add("statictext", undefined, "The two templates are the names in Edit > Templates > Render Settings / Output Module.\n" +
+                         "Channels (optional): one folder each inside the export folder. Render After CC then asks which one gets the finished video.", { multiline: true });
+        note.preferredSize = [540, 50];
         var bg = w.add("group"); bg.alignment = ["fill", "top"];
         var reset = bg.add("button", undefined, "Defaults");
         var sp = bg.add("group"); sp.alignment = ["fill", "center"];
@@ -1449,7 +1493,7 @@
         info("Asks: sync to beat? Yes = BeatFlicker,\nNo = preset. Stops at the outro");
         sep();
         head("AFTER CC");
-        var b5 = btn("6. Render After CC", "Checks color settings and Magic Sharp freeze layers, Increment and Save, pick the main comp, render at 32 bpc / sRGB IEC61966-2.1 with the same templates, go back to 8 bpc / None. Then Topaz Proteus v4 2x (2160x2880) runs in the background. When you click it asks everything up front: the .mp4 file name (filled in with the video title), what to do if the audio peaks too high (Fix audio / Don't fix / Ask me after Topaz)" + (driveOn() ? ", the Drive folder" : "") + " and whether to delete the AE renders once Topaz is done, so you can walk away while it renders, runs Topaz" + (driveOn() ? ", fixes the audio and uploads." : " and fixes the audio.") );
+        var b5 = btn("6. Render After CC", "Checks color settings and Magic Sharp freeze layers, Increment and Save, pick the main comp, render at 32 bpc / sRGB IEC61966-2.1 with the same templates, go back to 8 bpc / None. Then Topaz Proteus v4 2x (2160x2880) runs in the background. When you click it asks everything up front: the .mp4 file name (filled in with the video title), which channel's folder it goes to (if you set channels in Settings), what to do if the audio peaks too high (Fix audio / Don't fix / Ask me after Topaz)" + (driveOn() ? ", the Drive folder" : "") + " and whether to delete the AE renders once Topaz is done, so you can walk away while it renders, runs Topaz" + (driveOn() ? ", fixes the audio and uploads." : " and fixes the audio.") );
         info("Final: 32 bpc / sRGB IEC61966-2.1 (checked)\n> Topaz v4 2x .mp4. Asks all first (go AFK)");
         var acb = pal.add("checkbox", undefined, "Audio level check (fix only if needed)");
         acb.value = audioCheckOn();
@@ -1516,7 +1560,7 @@
     EF._t = { incrementAndSave: incrementAndSave, videoTitle: videoTitle, riskyLayers: riskyLayers, colorSetupProblems: colorSetupProblems,
               renderComp: renderComp, startTopaz: startTopaz, addPresetLayer: addPresetLayer, getS: getS, setS: setS,
               doRenderBefore: doRenderBefore, doImportTopaz: doImportTopaz, doAddCC: doAddCC, doAddFlicker: doAddFlicker, doRenderAfter: doRenderAfter,
-              doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, rawBeforeRender: rawBeforeRender, cfg: cfg };
+              doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, channelList: channelList, rawBeforeRender: rawBeforeRender, cfg: cfg };
 
     if (!$.global.ExportFlow_noUI) build(thisObj);
 })(this);
