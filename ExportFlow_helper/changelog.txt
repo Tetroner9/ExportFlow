@@ -1,6 +1,9 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+3.3
+- 1. Render Before CC now asks which precomp is the outro and which layer in it is the raw clip. That layer is soloed for the raw render, so the outro text, emoji and effects don't end up in the Topaz file. Solo goes back to how it was afterwards. It guesses both, so usually you only check them.
+
 3.2
 - Caps Lock turns on by itself while After Effects renders, so the preview isn't drawn and doesn't slow the render down. It turns off again when the render ends, also if you stop it or After Effects crashes. If Caps Lock was already on, it stays on. You can switch this off in Settings.
 - Fixed: Stop and Pause in the Render Queue did not react if Caps Lock was on during a render.

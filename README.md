@@ -47,7 +47,7 @@ Use a 1080x1440 clip because Topaz keeps separate model files for different fram
 
 | Button | What it does |
 |---|---|
-| **1. Render Before CC** | Renders your raw clips comp at 32 bpc, then upscales and cleans it with Topaz Proteus v3 in the background. |
+| **1. Render Before CC** | Asks for the raw clips comp, its outro precomp and the raw clip inside the outro. Solos that clip so the outro text and effects stay out, renders the comp at 32 bpc, then upscales and cleans it with Topaz Proteus v3 in the background. |
 | **2. Import Topaz** | Adds the Topaz file directly above your raw clips, lined up with them. |
 | **3. Cut to Outro** | Turns off the layers below the Topaz clip, cuts the clip where the outro starts, and puts the rest inside the outro precomp with Motion Tile. It asks which precomp is the outro (any name) and remembers your choice. |
 | **4. Add CC** | Adds an adjustment layer with your color correction preset at the top of the comp. |

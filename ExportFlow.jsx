@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "3.2";
+    EF.VERSION = "3.3";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -976,10 +976,13 @@
         if (!a && EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nRender anyway?")) return;
         if (topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
         var def = compById(getS("before.compId", "")) || guessByName(/raw|all clips/i) || activeComp();
-        var comp = a ? a.comp : pickComp("Render Before CC", "Pick the raw clips comp to export (32 bpc, working space None).", def);
-        if (!comp) return;
+        if (!a) a = askBefore(def);
+        if (!a) return;
+        var comp = a.comp, unsolo = function () {};
         setS("before.compId", comp.id);
+        if (a.outro) rememberOutro(a.outro);
         incrementAndSave();
+        if (a.outro && a.outroRawId) unsolo = soloOutroRaw(a.outro.source, a.outroRawId);     // after saving: the saved version has no solo
         // Remember the layers that are on now: they are what goes into the Topaz file.
         var ids = [], idx = [];
         for (var i = 1; i <= comp.numLayers; i++) if (videoOn(comp.layer(i))) { ids.push(layerId(comp.layer(i))); idx.push(i); }
@@ -988,16 +991,119 @@
         setS("before.topazOut", "");
         setS("before.render", "");
         setS("before.footageId", "");
-        renderComp(comp, "Before CC", "", null, function (res) {
-            EF.release();
-            if (!res.ok) { failRender("Before CC", res); return; }
-            setS("before.start", res.start);
-            setS("before.render", res.file.fsName);
-            setS("before.project", videoTitle());
-            setStatus("Before CC rendered: " + decodeURI(res.file.name) + ". Starting Topaz v3...", 0, "busy");
-            startTopaz("before", res.file, "topaz_" + fileBase(res.file), res.frames);
-        }, true);   // true = don't import the raw render
+        try {
+            renderComp(comp, "Before CC", "", null, function (res) {
+                EF.release();
+                if (!res.ok) { unsolo(); failRender("Before CC", res); return; }
+                setS("before.start", res.start);
+                setS("before.render", res.file.fsName);
+                setS("before.project", videoTitle());
+                setStatus("Before CC rendered: " + decodeURI(res.file.name) + ". Starting Topaz v3...", 0, "busy");
+                try { startTopaz("before", res.file, "topaz_" + fileBase(res.file), res.frames); } finally { unsolo(); }
+            }, true);   // true = don't import the raw render
+        } catch (e) { unsolo(); throw e; }
         return true;
+    }
+
+    // Before the raw render: which comp, which precomp in it is the outro, and which layer in the outro is the raw clip.
+    // Returns { comp, outro (layer or null), outroRawId (0 = render the outro as it is) } or null = Cancel.
+    function askBefore(def) {
+        var comps = allComps(), names = [], sel = 0, i;
+        if (!comps.length) { alert("ExportFlow: this project has no comps."); return null; }
+        for (i = 0; i < comps.length; i++) {
+            names.push(comps[i].name + "   (" + comps[i].width + "x" + comps[i].height + ", " + (Math.round(comps[i].duration * 10) / 10) + "s)");
+            if (def && comps[i].id === def.id) sel = i;
+        }
+        var w = new Window("dialog", "ExportFlow - Render Before CC");
+        w.orientation = "column"; w.alignChildren = ["fill", "top"]; w.spacing = 8; w.margins = 14;
+        function row(label) {
+            var g = w.add("group"); g.orientation = "row"; g.spacing = 6;
+            g.add("statictext", undefined, label).preferredSize = [130, 20];
+            var d = g.add("dropdownlist"); d.preferredSize = [340, 22];
+            return d;
+        }
+        var dComp = row("Raw clips comp:"), dOut = row("Outro precomp:"), dRaw = row("Raw clip in outro:"), outros, raws;
+        function fromOutro() { raws = outroRawChoices(dOut.selection ? outros.layers[dOut.selection.index] : null); fillList(dRaw, raws); }
+        function fromComp() { outros = outroChoices(comps[dComp.selection.index]); fillList(dOut, outros); fromOutro(); }
+        fillList(dComp, { labels: names, sel: sel });
+        fromComp();
+        dComp.onChange = function () { if (dComp.selection) fromComp(); };
+        dOut.onChange = function () { if (dOut.selection) fromOutro(); };
+        var t = w.add("statictext", undefined, "The raw clip in the outro is soloed for this render, so its text and effects don't end up in the Topaz file. Solo goes off again afterwards.", { multiline: true });
+        t.preferredSize = [476, 34];
+        var g2 = w.add("group"); g2.alignment = ["right", "top"];
+        g2.add("button", undefined, "Cancel", { name: "cancel" });
+        g2.add("button", undefined, "Render", { name: "ok" });
+        if (w.show() !== 1) return null;
+        return { comp: comps[dComp.selection.index], outro: outros.layers[dOut.selection.index], outroRawId: raws.ids[dRaw.selection.index] };
+    }
+    function fillList(d, c) {
+        d.removeAll();
+        for (var i = 0; i < c.labels.length; i++) d.add("item", c.labels[i]);
+        d.selection = c.sel;
+        d.enabled = c.labels.length > 1;
+    }
+    // The precomps that can be the outro, for a dropdown; the last choice is "No outro" (null).
+    function outroChoices(comp) {
+        var c = { layers: [], labels: [], sel: -1 }, guess = findOutroLayer(comp);
+        for (var i = 1; i <= comp.numLayers; i++) {
+            var l = comp.layer(i);
+            if (!(l.source instanceof CompItem) || !l.enabled) continue;
+            c.layers.push(l); c.labels.push(i + ". " + l.name + "  (from " + l.inPoint.toFixed(2) + " s)");
+            if (guess && l.index === guess.index) c.sel = c.layers.length - 1;
+        }
+        c.layers.push(null); c.labels.push("No outro");
+        if (c.sel < 0) c.sel = c.layers.length - 1;
+        return c;
+    }
+    // The layers of the outro precomp that can be its raw clip. Guess: the one picked last time, one that is soloed,
+    // else the lowest video that is on (text, pictures, solids and a Topaz clip don't count). Last choice = no solo.
+    function outroRawChoices(outro) {
+        var c = { ids: [], labels: [], sel: -1 };
+        if (!outro) return { ids: [0], labels: ["No outro"], sel: 0 };
+        var oc = outro.source, last = getS("outroProject", "") === videoTitle() ? parseInt(getS("outroRawId", ""), 10) : 0, best = 0;
+        for (var i = 1; i <= oc.numLayers; i++) {
+            var l = oc.layer(i);
+            if (!l.hasVideo || !l.source || l.adjustmentLayer) continue;
+            c.ids.push(layerId(l)); c.labels.push(i + ". " + l.name + (l.enabled ? "" : "  (off)"));
+            var topaz = /^topaz_/i.test(l.source.name), clip = l.source instanceof CompItem ? !/text|title|caption|emoji/i.test(l.name) : !l.source.mainSource.isStill;
+            var score = 0;                             // no a ? b : c ? d : e here: ExtendScript reads that from the left
+            if (clip && !topaz) { score = 2; if (l.solo) score = 3; if (!l.enabled) score = 1; }
+            if (last && layerId(l) === last && l.enabled) score = 4;
+            if (score && score >= best) { best = score; c.sel = c.ids.length - 1; }      // >= : the lowest one wins
+        }
+        c.ids.push(0); c.labels.push("None: render the outro as it is");
+        if (c.sel < 0) c.sel = c.ids.length - 1;
+        return c;
+    }
+    // Shows only the raw clip of the outro. Returns a function that puts every solo switch back as it was.
+    function soloOutroRaw(oc, rawId) {
+        var raw = layerByIdIn(oc, rawId), was = [], off, done = false;
+        if (!raw) throw new Error("The raw clip was not found in '" + oc.name + "'. Nothing was rendered.");
+        off = !raw.enabled;
+        var back = function () {
+            if (done) return;
+            done = true;
+            try {
+                undo("Outro solo back", function () {
+                    var r = layerByIdIn(oc, rawId), i, l;
+                    if (r) setSolo(r, false);
+                    for (i = 0; i < was.length; i++) { l = layerByIdIn(oc, was[i]); if (l) setSolo(l, true); }
+                    if (r && off) setEnabled(r, false);
+                });
+            } catch (e) {}                                 // the comp was deleted meanwhile
+        };
+        try {
+            undo("Solo '" + raw.name + "' in '" + oc.name + "'", function () {
+                for (var i = 1; i <= oc.numLayers; i++) if (oc.layer(i).solo) was.push(layerId(oc.layer(i)));
+                unsoloAll(oc);
+                if (off) setEnabled(raw, true);
+                setSolo(raw, true);
+            });
+            if (!raw.solo) throw new Error("After Effects did not solo '" + raw.name + "'. Nothing was rendered.");
+        } catch (e) { back(); throw e; }
+        setS("outroRawId", rawId); setS("outroProject", videoTitle());
+        return back;
     }
 
     function doImportTopaz(a) {
@@ -1094,15 +1200,23 @@
         var n = 0;
         for (var i = 1; i <= comp.numLayers; i++) {
             var l = comp.layer(i);
-            if (!l.solo) continue;
-            var locked = l.locked, off = !l.enabled;
-            if (locked) l.locked = false;
-            if (off) l.enabled = true;                 // AE refuses to change solo on a layer that is off
-            l.solo = false; n++;
-            if (off) l.enabled = false;
-            if (locked) l.locked = true;
+            if (l.solo) { setSolo(l, false); n++; }
         }
         return n;
+    }
+    function setSolo(l, on) {
+        var locked = l.locked, off = !l.enabled;
+        if (locked) l.locked = false;
+        if (off) l.enabled = true;                     // AE refuses to change solo on a layer that is off
+        l.solo = on;
+        if (off) l.enabled = false;
+        if (locked) l.locked = true;
+    }
+    function setEnabled(l, on) {
+        var locked = l.locked;
+        if (locked) l.locked = false;
+        l.enabled = on;
+        if (locked) l.locked = true;
     }
     function switchOff(l) {
         var locked = l.locked;
@@ -1581,8 +1695,8 @@
         bupd.helpTip = "ExportFlow " + EF.VERSION + (driveOn() ? " (Drive edition)" : "") + ". Looks on GitHub for a newer version and installs it after you say yes. The panel also looks once a day when it opens; the button then shows the new version.";
         var bset = hr.add("button", undefined, "Settings"); bset.preferredSize = [70, 20];
         bset.helpTip = "Folders, Topaz install folder, presets and template names.";
-        var b1 = btn("1. Render Before CC", "Increment and Save, pick the raw clips comp, render it at 32 bpc / working space None with your render + output templates to the export folder, go back to 8 bpc / None. Then Topaz Proteus v3 runs in the background (no window) and makes topaz_<name>.mov in the Topaz folder. The raw render is not imported into the project.");
-        info("Pick raw comp > render 32 bpc / None\n> Topaz Proteus v3 runs in background");
+        var b1 = btn("1. Render Before CC", "Increment and Save, pick the raw clips comp, its outro precomp and the raw clip in the outro (soloed for this render, so the outro text and effects stay out), render it at 32 bpc / working space None with your render + output templates to the export folder, go back to 8 bpc / None. Then Topaz Proteus v3 runs in the background (no window) and makes topaz_<name>.mov in the Topaz folder. The raw render is not imported into the project.");
+        info("Pick raw comp + raw outro clip > 32 bpc\n> Topaz Proteus v3 runs in background");
         var b2 = btn("2. Import Topaz", "Add the Topaz v3 file to the raw comp, directly above the layer you pick (it guesses your topmost raw clip). Changes nothing else. Undo with one Ctrl+Z.");
         info("Adds topaz_<name>.mov directly above\nthe raw clips. Changes nothing else.");
         var bCut = btn("3. Cut to Outro", "After Import Topaz: switches off video and audio of every layer below the Topaz clip, cuts the clip where the outro precomp starts, and puts the cut-off part inside the outro precomp, directly above its last layer (that layer is switched off), with Motion Tile 250 x 250 + Mirror Edges. The outro precomp is the one with 'outro' in its name. Undo with one Ctrl+Z.");
@@ -1662,6 +1776,7 @@
               doRenderBefore: doRenderBefore, doImportTopaz: doImportTopaz, doAddCC: doAddCC, doAddFlicker: doAddFlicker, doRenderAfter: doRenderAfter,
               doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, channelList: channelList, rawBeforeRender: rawBeforeRender, cfg: cfg,
               motionBlurComps: motionBlurComps, turnOnMotionBlur: turnOnMotionBlur, compNames: compNames, topRawLayer: topRawLayer, findOutroLayer: findOutroLayer,
+              outroChoices: outroChoices, outroRawChoices: outroRawChoices, fillList: fillList, soloOutroRaw: soloOutroRaw,
               magicSharpFixWanted: magicSharpFixWanted, loadBeatFlicker: loadBeatFlicker, needProject: needProject, topazRunning: topazRunning, allComps: allComps,
               compById: compById, layerByIdIn: layerByIdIn, layerId: layerId, activeComp: activeComp, action: action, setStatus: setStatus, helperDir: helperDir };
 

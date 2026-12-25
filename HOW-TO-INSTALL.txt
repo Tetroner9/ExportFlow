@@ -42,7 +42,9 @@ To check, add or remove models: File > Model Manager, then Proteus v3 and v4 in 
 (tick = download, untick = remove, then Confirm).
 
 THE BUTTONS
-1. Render Before CC  - pick the raw clips comp; renders it at 32 bpc / working space None,
+1. Render Before CC  - pick the raw clips comp, its outro precomp and the raw clip inside the outro. That clip
+                       is soloed for this render (so the outro text and effects stay out) and put back after.
+                       Renders the comp at 32 bpc / working space None,
                        then Topaz Proteus v3 runs in the background -> topaz_<name>.mov
 2. Import Topaz      - adds that file directly above the raw clips (changes nothing else)
 3. Cut to Outro      - switches off video + audio of every layer below the Topaz clip, cuts the clip where the
