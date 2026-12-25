@@ -63,6 +63,7 @@ THE BUTTONS
                        Optional "Delete the AE renders when Topaz is done": the After CC render and this project's
                        Before CC render go to the Recycle Bin (only if the Topaz file is complete),
                        and so does the "unfixed audio" original when the audio gets fixed.
+Caps Lock            - on while After Effects renders (no preview, faster), then off again; off in Settings.
 Sound                - a sound plays when Topaz is done (another one if it fails); off in Settings.
 Audio level check    - checkbox (on by default): measures the After CC audio before Topaz v4.
                        Only if its peaks are above -1 dBTP it does what you picked with the file name:

@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "3.1";
+    EF.VERSION = "3.2";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -253,14 +253,32 @@
     }
     function retick(list) { for (var i = 0; i < list.length; i++) { try { list[i].render = true; } catch (e) {} } }
 
+    // Caps Lock on while AE renders (AE then doesn't draw the preview), off again when capsOff() runs.
+    // A hidden helper presses the key and also releases it if AE crashes. Returns false if it isn't used.
+    function capsOn() {
+        EF.capsFlag = null;
+        if (getS("capsLock", "1") !== "1") return false;
+        try {
+            var launcher = new File(helperDir().fsName + "\\launch.vbs");
+            if (!launcher.exists || !new File(helperDir().fsName + "\\capslock.ps1").exists) return false;
+            var flag = new File(jobsDir().fsName + "\\capslock_" + new Date().getTime() + ".flag");
+            writeKV(flag, { rendering: 1 });
+            system.callSystem('wscript.exe "' + launcher.fsName + '" "' + flag.fsName + '" capslock.ps1');
+            EF.capsFlag = flag;
+        } catch (e) { return false; }
+        return true;
+    }
+    function capsOff() { try { if (EF.capsFlag) EF.capsFlag.remove(); } catch (e) {} EF.capsFlag = null; }
+
     // Starts the Render Queue WITHOUT blocking After Effects (renderAsync = pressing Render),
-    // with the viewers frozen (same as Caps Lock) so the preview doesn't slow the render down.
+    // with the viewers frozen so the preview doesn't slow the render down: by Caps Lock, or by app.disableRendering
+    // if that's switched off. Never both: AE then ignores the Stop and Pause buttons until the render is over.
     // onDone(err) runs when the queue has finished; the viewers are always switched back on.
     function renderQueueAsync(label, onDone) {
-        var rq = app.project.renderQueue, prev = false;
-        try { prev = app.disableRendering; app.disableRendering = true; } catch (e) {}
+        var rq = app.project.renderQueue, prev = false, caps = capsOn();
+        try { prev = app.disableRendering; app.disableRendering = !caps; } catch (e) {}
         try { rq.showWindow(true); } catch (e1) {}
-        EF.pend = { done: onDone, prev: prev, t0: new Date().getTime(), label: label, started: false };
+        EF.pend = { done: onDone, prev: prev, caps: caps, t0: new Date().getTime(), label: label, started: false };
         setStatus("Rendering " + label + " (preview off). Progress is in the Render Queue.", 0, "busy");
         if (typeof rq.renderAsync === "function") {
             try { rq.renderAsync(); } catch (e2) { finishRender(e2.toString()); return; }
@@ -278,7 +296,7 @@
         var rendering = false;
         try { rendering = app.project.renderQueue.rendering; } catch (e1) {}
         var secs = Math.round((new Date().getTime() - p.t0) / 1000);
-        if (rendering) { p.started = true; p.idleAt = 0; try { if (!app.disableRendering) app.disableRendering = true; } catch (e2) {} setStatus("Rendering " + p.label + " (preview off), " + mmss(secs) + ". Progress is in the Render Queue.", 0, "busy"); return; }
+        if (rendering) { p.started = true; p.idleAt = 0; try { if (!p.caps && !app.disableRendering) app.disableRendering = true; } catch (e2) {} setStatus("Rendering " + p.label + " (preview off), " + mmss(secs) + ". Progress is in the Render Queue.", 0, "busy"); return; }
         if (!p.started && secs < 3) return;        // give the queue a moment to start
         // "Not rendering" can be reported while AE is still closing the render in its own undo step. Changing the
         // project then gives "Undo group mismatch", a pop-up that holds up Topaz. So wait until AE has been idle
@@ -294,6 +312,7 @@
         var p = EF.pend;
         EF.pend = null;
         if (!p) return;
+        capsOff();
         try { app.disableRendering = p.prev; } catch (e1) {}
         step(p.label, function () { p.done(err); });
     }
@@ -1504,6 +1523,8 @@
         }
         var snd = w.add("checkbox", undefined, "Play a sound when Topaz is done (a different one if it fails)");
         snd.value = soundOn();
+        var caps = w.add("checkbox", undefined, "Turn on Caps Lock while After Effects renders (no preview, faster), then off again");
+        caps.value = getS("capsLock", "1") === "1";
         var note = w.add("statictext", undefined, "The two templates are the names in Edit > Templates > Render Settings / Output Module.\n" +
                          "Channels (optional): one folder each inside the export folder. Render After CC then asks which one gets the finished video.", { multiline: true });
         note.preferredSize = [540, 50];
@@ -1527,6 +1548,7 @@
         }
         if (missing.length && !confirm("These were not found:\n\n- " + missing.join("\n- ") + "\n\nSave anyway?")) return;
         setS("sound", snd.value ? "1" : "0");
+        setS("capsLock", caps.value ? "1" : "0");
         for (var m = 0; m < rows.length; m++) {
             var val = trim(fields[rows[m].k].text);
             setS(rows[m].k, val === d[rows[m].k] ? "" : val);   // empty = follow the default

@@ -101,6 +101,7 @@ Before each render the panel reads the settings back from After Effects. If they
 - **After a failed render**, After Effects keeps failing until you close and reopen the project. The panel tells you when this happens.
 - **BCC Magic Sharp:** it can fail when a frozen or time-remapped layer reads a comp that uses it. The panel finds frozen layers like that before the final render and offers to replace them with stills.
 - **Presets** are not included. Choose your own in Settings.
+- **Caps Lock:** it turns on while After Effects renders, so the preview isn't drawn, and off again when the render ends. Anything you type meanwhile is in capitals. If it was already on, it stays on. Turn this off in Settings.
 - **Sound:** Windows plays a sound when a Topaz run is done, and a different one if it fails. Turn it off in Settings.
 - **Status:** the panel shows progress and results at the bottom, in green when done, yellow for a warning, red when something failed and blue while working. Files the panel deleted are listed on an orange line below. The version number is at the bottom left.
 

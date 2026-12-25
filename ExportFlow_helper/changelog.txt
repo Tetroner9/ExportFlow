@@ -1,6 +1,10 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+3.2
+- Caps Lock turns on by itself while After Effects renders, so the preview isn't drawn and doesn't slow the render down. It turns off again when the render ends, also if you stop it or After Effects crashes. If Caps Lock was already on, it stays on. You can switch this off in Settings.
+- Fixed: Stop and Pause in the Render Queue did not react if Caps Lock was on during a render.
+
 3.1
 - 6. Render After CC turns on motion blur for every layer in the clips comp, the outro precomp and the text comp ("all clips...", "outro", "all text"). The window shows which comps it found, and you can untick it. It's remembered, and the render takes longer with it.
 - The outro you picked in 3. Cut to Outro is now remembered per project. Before, another project could have used the wrong precomp.
