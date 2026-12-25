@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "3.3";
+    EF.VERSION = "4.0";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -787,7 +787,7 @@
     // Runs a button action with a busy guard and one place for errors.
     function action(name, fn) {
         return function () {
-            if (EF.lock && !/^(Cancel|Pause)$/.test(name)) { alert("ExportFlow: " + EF.lock); return; }     // an add-on's run is going on
+            if (EF.lock && !/^(Cancel|Pause)$/.test(name)) { alert("ExportFlow: " + EF.lock); return; }     // Do everything is running
             if (EF.busy) { setStatus("Busy: wait for the current step to finish.", 0, "warn"); return; }
             EF.busy = true;
             var async = false;              // fn returns true when it started an async render (it frees the panel itself)
@@ -968,8 +968,8 @@
     }
 
     // ------------------------------------------------------------------ button actions
-    // Each action asks with its own dialogs, or takes the answers as an object (a) from an add-on.
-    // EF.onEvent (add-on): "before-done", "after-rendered" or "stopped" (failed or cancelled).
+    // Each action asks with its own dialogs, or takes the answers as an object (a) from Do everything.
+    // EF.onEvent (Do everything): "before-done", "after-rendered" or "stopped" (failed or cancelled).
     function event(name) { if (typeof EF.onEvent === "function") EF.onEvent(name); }
     function doRenderBefore(a) {
         if (!needProject()) return;
@@ -1477,7 +1477,7 @@
     }
     // "Delete the AE renders" row (Render After CC only); returns a function that stores the answer.
     function addDeleteRow(w, both) {
-        var raw = both ? null : rawBeforeRender();       // both: the Before CC render is still to be made (add-on)
+        var raw = both ? null : rawBeforeRender();       // both: the Before CC render is still to be made (Do everything)
         var cb = w.add("checkbox", undefined, "Delete the AE render" + (raw || both ? "s" : "") + " when Topaz is done, and the unfixed audio copy (Recycle Bin)");
         cb.value = getS("deleteLast", "0") === "1";
         var n = w.add("statictext", undefined, (raw ? "Deletes " + decodeURI(raw.name) + " (Before CC, " + (raw.length / 1073741824).toFixed(1) + " GB) and the After CC render made now."
@@ -1685,7 +1685,7 @@
             return s;
         }
         function sep() { var p = pal.add("panel"); p.preferredSize = [W, 1]; p.margins = 0; }
-        if (typeof EF.addonUI === "function") EF.addonUI({ head: head, btn: btn, info: info, sep: sep });
+        if (typeof EF.autoUI === "function") EF.autoUI({ head: head, btn: btn, info: info, sep: sep });
 
         var hg = pal.add("group"); hg.orientation = "row"; hg.alignment = ["fill", "top"]; hg.margins = 0;
         var h1 = hg.add("statictext", undefined, "BEFORE CC"); h1.alignment = ["left", "center"];
@@ -1770,7 +1770,7 @@
         return pal;
     }
 
-    // For the tests and an optional add-on; not called by the panel itself.
+    // For do-everything.jsx and the tests.
     EF._t = { incrementAndSave: incrementAndSave, videoTitle: videoTitle, riskyLayers: riskyLayers, colorSetupProblems: colorSetupProblems,
               renderComp: renderComp, startTopaz: startTopaz, addPresetLayer: addPresetLayer, getS: getS, setS: setS,
               doRenderBefore: doRenderBefore, doImportTopaz: doImportTopaz, doAddCC: doAddCC, doAddFlicker: doAddFlicker, doRenderAfter: doRenderAfter,
@@ -1780,11 +1780,11 @@
               magicSharpFixWanted: magicSharpFixWanted, loadBeatFlicker: loadBeatFlicker, needProject: needProject, topazRunning: topazRunning, allComps: allComps,
               compById: compById, layerByIdIn: layerByIdIn, layerId: layerId, activeComp: activeComp, action: action, setStatus: setStatus, helperDir: helperDir };
 
-    // Optional add-on with extra buttons: ExportFlow_helper\\addon.jsx. Not part of ExportFlow.
+    // The "Do everything (1 to 6)" button: ExportFlow_helper\\do-everything.jsx.
     (function () {
-        var f = new File(helperDir().fsName + "\\addon.jsx");
-        EF.addonUI = EF.onEvent = null;
-        if (f.exists) try { $.evalFile(f); } catch (e) { alert("ExportFlow: the add-on could not be loaded.\n" + e.toString()); }
+        var f = new File(helperDir().fsName + "\\do-everything.jsx");
+        EF.autoUI = EF.onEvent = null;
+        if (f.exists) try { $.evalFile(f); } catch (e) { alert("ExportFlow: the Do everything button could not be loaded.\n" + e.toString()); }
     })();
 
     if (!$.global.ExportFlow_noUI) build(thisObj);

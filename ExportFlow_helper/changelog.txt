@@ -1,6 +1,9 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+4.0
+- New button at the top: Do everything (1 to 6). It asks every question first (comps, outro, flicker, file name, channel, audio, motion blur), then does all six steps by itself up to the finished .mp4, so you can walk away. If a step fails it stops there and says which one, and you can go on with the normal buttons.
+
 3.3
 - 1. Render Before CC now asks which precomp is the outro and which layer in it is the raw clip. That layer is soloed for the raw render, so the outro text, emoji and effects don't end up in the Topaz file. Solo goes back to how it was afterwards. It guesses both, so usually you only check them.
 

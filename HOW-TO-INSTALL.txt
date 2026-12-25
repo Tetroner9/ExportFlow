@@ -42,6 +42,10 @@ To check, add or remove models: File > Model Manager, then Proteus v3 and v4 in 
 (tick = download, untick = remove, then Confirm).
 
 THE BUTTONS
+Do everything (1 to 6) - asks everything first (comps, raw outro clip, flicker, then the questions of button 6),
+                       then does steps 1 to 6 by itself up to the final .mp4. If a step fails it stops there and
+                       says which one; go on with the normal buttons. Stop it with Cancel (Topaz) or with Stop in
+                       the Render Queue. Use it on a project without a Topaz clip or CC layer yet.
 1. Render Before CC  - pick the raw clips comp, its outro precomp and the raw clip inside the outro. That clip
                        is soloed for this render (so the outro text and effects stay out) and put back after.
                        Renders the comp at 32 bpc / working space None,
