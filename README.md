@@ -51,7 +51,7 @@ Use a 1080x1440 clip because Topaz keeps separate model files for different fram
 | **2. Import Topaz** | Adds the Topaz file directly above your raw clips, lined up with them. |
 | **3. Cut to Outro** | Turns off the layers below the Topaz clip, cuts the clip where the outro starts, and puts the rest inside the outro precomp with Motion Tile. It asks which precomp is the outro (any name) and remembers your choice. |
 | **4. Add CC** | Adds an adjustment layer with your color correction preset at the top of the comp. |
-| **5. Add Final Flicker** | Adds your flicker preset, or a flicker synced to the beat of the music. It stops where the outro starts (the precomp you picked in step 3, or one with "outro" in its name). |
+| **5. Add Final Flicker** | Adds your flicker preset, or a flicker synced to the beat of the music. It stops where the outro starts (the precomp you picked in step 3 in this project, or one with "outro" in its name). |
 | **6. Render After CC** | Renders the main comp at 32 bpc in sRGB, then makes the final 2x `.mp4` with Topaz Proteus v4. |
 
 **Render After CC** asks for these before it starts:
@@ -59,7 +59,10 @@ Use a 1080x1440 clip because Topaz keeps separate model files for different fram
 - the name of the final file
 - which channel it's for, if you set up channels (see below)
 - what to do if the audio peaks too high: fix it, leave it, or ask later
+- whether to turn on motion blur (on by default) for every layer in your clips, outro and text comps
 - whether to move the After Effects renders to the Recycle Bin once the Topaz file is complete
+
+**Motion blur.** The panel looks inside the main comp for the clips comp (the one you rendered in step 1, or one with "all clips" in its name), its outro precomp, and the text comp (one with "text", "caption" or "subtitle" in its name). The window lists the ones it found. The switches stay on in the project afterwards.
 
 **Channels (optional).** If you make videos for more than one channel, type their names in **Settings > Channels**, separated by commas, for example `Channel A, Channel B`. Each name is a folder inside your export folder, created when it's first needed. The panel then asks which channel each video is for and puts the finished `.mp4` in that folder. An "unfixed audio" copy stays in the Topaz folder. Leave the field empty and everything goes to the Topaz folder, without the question.
 

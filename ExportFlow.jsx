@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "3.0";
+    EF.VERSION = "3.1";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -303,6 +303,7 @@
         catch (e) {
             try { app.disableRendering = false; } catch (e1) {}
             EF.release();
+            event("stopped");
             setStatus(name + " failed: " + e.toString(), 0, "error");
             alert("ExportFlow - " + name + " failed:\n" + e.toString() + (e.line ? "\n(line " + e.line + ")" : ""));
         }
@@ -534,7 +535,7 @@
         if (stage === "after") { setS("after.audioChoice", getS("after.pendingAudio", "ask")); setS("after.pendingAudio", ""); }
         // Pause / Resume (Topaz passes only): the panel creates this file to pause, deletes it to resume.
         if (stage === "before" || stage === "after") kv.pause = jd + "\\" + id + ".pause";
-        if ((stage === "before" || stage === "after") && soundOn()) kv.sound = 1;   // the helper plays it when Topaz ends
+        if ((stage === "before" || stage === "after") && soundOn()) kv.sound = EF.lock && stage === "before" ? 2 : 1;   // the helper plays it when Topaz ends (2 = only if it fails: more steps follow)
         writeKV(job, kv);
         setS("activePause", kv.pause || "");
         setS("activeStatus", status.fsName);
@@ -678,6 +679,7 @@
                     } else if (stage === "before") {
                         setS("before.topazOut", out.fsName);
                         setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + "  -> press Import Topaz", 100, "ok");
+                        event("before-done");
                     } else {
                         setS("after.topazOut", out.fsName);
                         var dn = trim((st.recycled ? "Deleted: " + st.recycled + "." : "") + (st.recycleNote ? "  " + st.recycleNote : ""));
@@ -698,14 +700,17 @@
                     }
                 } else if (st8 === "cancelled") {
                     setStatus(lab + " cancelled." + uploadSkippedNote(stage), 0, "warn");
+                    event("stopped");
                 } else {
                     setStatus(lab + " failed" + uploadSkippedNote(stage) + ": " + (st.message || "unknown error") + "  (log: " + s.replace(/status\.txt$/, "log.txt") + ")", 0, "error");
+                    event("stopped");
                 }
                 refreshButtons();
             }
         } catch (e) {
             EF.stopPolling();
             setStatus("Progress check failed: " + e.toString(), 0, "error");
+            event("stopped");
         }
     };
     EF.startPolling = function () {
@@ -735,7 +740,7 @@
         if (!ui) return;
         setNote(note);
         try {
-            ui.status.text = text;
+            ui.status.text = (EF.statusPrefix || "") + text;
             ui.bar.value = Math.max(0, Math.min(100, pct || 0));
             var col = { ok: [0.45, 0.85, 0.45], error: [1, 0.4, 0.4], warn: [1, 0.8, 0.3], busy: [0.35, 0.65, 1] }[kind || "busy"] || [0.35, 0.65, 1];
             ui.status.graphics.foregroundColor = ui.status.graphics.newPen(ui.status.graphics.PenType.SOLID_COLOR, col, 1);
@@ -763,6 +768,7 @@
     // Runs a button action with a busy guard and one place for errors.
     function action(name, fn) {
         return function () {
+            if (EF.lock && !/^(Cancel|Pause)$/.test(name)) { alert("ExportFlow: " + EF.lock); return; }     // an add-on's run is going on
             if (EF.busy) { setStatus("Busy: wait for the current step to finish.", 0, "warn"); return; }
             EF.busy = true;
             var async = false;              // fn returns true when it started an async render (it frees the panel itself)
@@ -775,6 +781,7 @@
         };
     }
     function failRender(label, res) {
+        event("stopped");
         if (res.stopped) { setStatus(label + " render stopped. Topaz was not started. Back to 8 bpc / None.", 0, "warn"); return; }
         setStatus(label + " render failed. Close and reopen the project before rendering again.", 0, "error");
         alert("ExportFlow: the " + label + " render failed.\n\n" + res.error +
@@ -899,13 +906,58 @@
         } catch (e) { EF.newsWin = null; }                 // never let the announcement get in the way
     };
 
+    // ------------------------------------------------------------------ motion blur (Render After CC)
+    // The comps whose layers get motion blur for the final render, looked up inside the main comp: the clips
+    // comp ("all clips...", or the one rendered with Render Before CC), its outro precomp and the text comp.
+    function motionBlurComps(main) {
+        var rawId = getS("before.project", "") === videoTitle() ? getS("before.compId", "") : "";
+        var isClips = function (c) { return c.id == rawId || /all clips/i.test(c.name); };
+        var clips = isClips(main) ? main : null, text = null, seen = {}, out = [];
+        (function walk(c, depth) {
+            if (seen[c.id] || depth > 4) return;
+            seen[c.id] = true;
+            for (var i = 1; i <= c.numLayers; i++) {
+                var l = c.layer(i), s = l.source;
+                if (!(s instanceof CompItem) || !l.enabled) continue;
+                if (!clips && isClips(s)) clips = s;
+                if (!text && (/all text/i.test(s.name) || (c.id === main.id && /text|caption|subtitle/i.test(s.name)))) text = s;
+                walk(s, depth + 1);
+            }
+        })(main, 0);
+        var o = (clips && findOutroLayer(clips)) || findOutroLayer(main), all = [clips, o ? o.source : null, text], ids = {};
+        for (var k = 0; k < all.length; k++) if (all[k] && !ids[all[k].id]) { ids[all[k].id] = true; out.push(all[k]); }
+        return out;
+    }
+    function compNames(list) { var n = []; for (var i = 0; i < list.length; i++) n.push(list[i].name); return n.join(", "); }
+    // Motion blur switch on for every layer with a picture in these comps. Returns how many were off before.
+    function turnOnMotionBlur(comps) {
+        var n = 0;
+        undo("Motion blur on", function () {
+            for (var i = 0; i < comps.length; i++) {
+                comps[i].motionBlur = true;
+                for (var j = 1; j <= comps[i].numLayers; j++) {
+                    var l = comps[i].layer(j);
+                    if (!l.hasVideo || l.motionBlur) continue;          // sound, camera and light have no switch
+                    var locked = l.locked;
+                    if (locked) l.locked = false;
+                    l.motionBlur = true; n++;
+                    if (locked) l.locked = true;
+                }
+            }
+        });
+        return n;
+    }
+
     // ------------------------------------------------------------------ button actions
-    function doRenderBefore() {
+    // Each action asks with its own dialogs, or takes the answers as an object (a) from an add-on.
+    // EF.onEvent (add-on): "before-done", "after-rendered" or "stopped" (failed or cancelled).
+    function event(name) { if (typeof EF.onEvent === "function") EF.onEvent(name); }
+    function doRenderBefore(a) {
         if (!needProject()) return;
-        if (EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nRender anyway?")) return;
+        if (!a && EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nRender anyway?")) return;
         if (topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
         var def = compById(getS("before.compId", "")) || guessByName(/raw|all clips/i) || activeComp();
-        var comp = pickComp("Render Before CC", "Pick the raw clips comp to export (32 bpc, working space None).", def);
+        var comp = a ? a.comp : pickComp("Render Before CC", "Pick the raw clips comp to export (32 bpc, working space None).", def);
         if (!comp) return;
         setS("before.compId", comp.id);
         incrementAndSave();
@@ -929,31 +981,22 @@
         return true;
     }
 
-    function doImportTopaz() {
+    function doImportTopaz(a) {
         if (!needProject()) return;
         var out = getS("before.topazOut", ""), f = out ? new File(out) : null;
         if (!f || !f.exists) {
+            if (a) throw new Error("The Topaz v3 file is missing: " + out);
             if (topazRunning() && getS("activeStage", "") === "before") { alert("ExportFlow: Topaz v3 is still running. Import when it says done."); return; }
             f = new Folder(cfg().topazDir).exists ? File(cfg().topazDir + "\\*.mov").openDlg("Pick the Topaz Before CC file", "Video:*.mov;*.mp4") : File.openDialog("Pick the Topaz Before CC file", "Video:*.mov;*.mp4");
             if (!f) return;
         }
         var def = compById(getS("before.compId", "")) || activeComp();
-        var comp = pickComp("Import Topaz", "Comp to add '" + decodeURI(f.name) + "' to (it goes directly above the raw clips).", def);
+        var comp = a ? a.comp : pickComp("Import Topaz", "Comp to add '" + decodeURI(f.name) + "' to (it goes directly above the raw clips).", def);
         if (!comp) return;
-        // Guess the topmost raw clip: layers that were on during the Before CC render,
-        // skipping outro / text layers; you confirm or change it in the next dialog.
-        var guess = null, guessAny = null, skip = /outro|text|title|caption/i;
-        var cand = [];
-        if (comp.id == getS("before.compId", "")) {
-            var ids = getS("before.rawIds", "").split(",");
-            for (var i = 0; i < ids.length; i++) { var l0 = ids[i] ? layerByIdIn(comp, parseInt(ids[i], 10)) : null; if (l0) cand.push(l0); }
-        }
-        if (!cand.length) for (var j = 1; j <= comp.numLayers; j++) if (videoOn(comp.layer(j))) cand.push(comp.layer(j));
-        for (var c2 = 0; c2 < cand.length; c2++) {
-            if (!guessAny || cand[c2].index < guessAny.index) guessAny = cand[c2];
-            if (!skip.test(cand[c2].name) && (!guess || cand[c2].index < guess.index)) guess = cand[c2];
-        }
-        var target = comp.numLayers ? pickLayer("Import Topaz", "Put the Topaz file directly above this layer (your topmost raw clip):", comp, guess || guessAny) : null;
+        // Guess the topmost raw clip among the layers that were on during the Before CC render;
+        // you confirm or change it in the next dialog.
+        var target = a ? a.target : (comp.numLayers ? pickLayer("Import Topaz", "Put the Topaz file directly above this layer (your topmost raw clip):", comp,
+                                     topRawLayer(comp, comp.id == getS("before.compId", "") ? getS("before.rawIds", "").split(",") : [])) : null);
         if (comp.numLayers && !target) return;
         var placed;
         undo("Import Topaz", function () {
@@ -970,12 +1013,25 @@
         setStatus("Imported " + decodeURI(f.name) + " as layer " + placed.lay.index + (placed.target ? " (above '" + placed.target.name + "')" : "") + ".", 100, "ok");
     }
 
+    // The topmost raw clip of a comp, skipping outro / text layers. ids = the layers to choose from
+    // (none = every layer that shows a picture).
+    function topRawLayer(comp, ids) {
+        var guess = null, guessAny = null, skip = /outro|text|title|caption/i, cand = [];
+        for (var i = 0; i < ids.length; i++) { var l0 = ids[i] ? layerByIdIn(comp, parseInt(ids[i], 10)) : null; if (l0) cand.push(l0); }
+        if (!cand.length) for (var j = 1; j <= comp.numLayers; j++) if (videoOn(comp.layer(j))) cand.push(comp.layer(j));
+        for (var k = 0; k < cand.length; k++) {
+            if (!guessAny || cand[k].index < guessAny.index) guessAny = cand[k];
+            if (!skip.test(cand[k].name) && (!guess || cand[k].index < guess.index)) guess = cand[k];
+        }
+        return guess || guessAny;
+    }
+
     // ------------------------------------------------------------------ outro precomp
     // The outro = a precomp with "outro" in its name that starts after the comp's first frame
     // ("all clips outro" spanning the whole comp is not it; "outro text" is part of one).
     // The precomp you picked in Cut to Outro counts as the outro too, whatever its name.
     function findOutroLayer(comp) {
-        var best = null, half = comp.frameDuration / 2, picked = parseInt(getS("outroSrcId", ""), 10);
+        var best = null, half = comp.frameDuration / 2, picked = getS("outroProject", "") === videoTitle() ? parseInt(getS("outroSrcId", ""), 10) : 0;   // ids repeat in other projects
         for (var i = 1; i <= comp.numLayers; i++) {
             var l = comp.layer(i);
             if (!(l.source instanceof CompItem) || !l.enabled) continue;
@@ -1040,15 +1096,16 @@
     // Everything below the Topaz clip off (video + audio), the clip cut where the outro starts, and the
     // cut-off part put in the outro precomp directly above its last layer (which is switched off),
     // with Motion Tile 250 x 250 + Mirror Edges. Solo is cleared in both comps.
-    function doCutOutro() {
+    function doCutOutro(a) {
         if (!needProject()) return;
-        var comp = pickComp("Cut to Outro", "Comp with the imported Topaz clip.", compById(getS("before.compId", "")) || activeComp());
+        var comp = a ? a.comp : pickComp("Cut to Outro", "Comp with the imported Topaz clip.", compById(getS("before.compId", "")) || activeComp());
         if (!comp) return;
         if (!comp.numLayers) { alert("ExportFlow: '" + comp.name + "' has no layers."); return; }
-        var top = findTopazLayer(comp) || pickLayer("Cut to Outro", "Which layer is the imported Topaz clip? (Every layer below it is switched off.)", comp, null);
+        var top = findTopazLayer(comp) || (a ? null : pickLayer("Cut to Outro", "Which layer is the imported Topaz clip? (Every layer below it is switched off.)", comp, null));
+        if (a && !top) throw new Error("The imported Topaz clip was not found in '" + comp.name + "'.");
         if (!top) return;
         if (!top.source || top.source instanceof CompItem || !top.source.hasVideo) throw new Error("'" + top.name + "' is not a video clip.");
-        var outro = pickOutro(comp, top), cut = null, oc = null, why = "";
+        var outro = a ? rememberOutro(a.outro) : pickOutro(comp, top), cut = null, oc = null, why = "";
         if (outro === false) return;                       // Cancel = nothing changed
         if (outro) {
             if (outro.stretch !== 100 || outro.timeRemapEnabled || top.stretch !== 100 || top.timeRemapEnabled)
@@ -1115,8 +1172,12 @@
         g.add("button", undefined, "OK", { name: "ok" });
         if (w.show() !== 1 || !dd.selection) return false;
         var o = list[dd.selection.index];
+        return rememberOutro(o);
+    }
+
+    function rememberOutro(o) {
         if (o && !o.enabled) throw new Error("'" + o.name + "' is switched off. Switch it on or pick another precomp. Nothing was changed.");
-        if (o) setS("outroSrcId", o.source.id);
+        if (o) { setS("outroSrcId", o.source.id); setS("outroProject", videoTitle()); }
         return o;
     }
 
@@ -1144,10 +1205,10 @@
         return adj;
     }
 
-    function doAddCC() {
+    function doAddCC(a) {
         if (!needProject()) return;
         var def = compById(getS("before.compId", "")) || activeComp();
-        var comp = pickComp("Add CC", "Comp to add the CC adjustment layer (ghfxz v2) to. It goes at the top of the comp.", def);
+        var comp = a ? a.comp : pickComp("Add CC", "Comp to add the CC adjustment layer (ghfxz v2) to. It goes at the top of the comp.", def);
         if (!comp) return;
         var adj;
         undo("Add CC", function () { adj = addPresetLayer(comp, "CC ghfxz v2", cfg().ccPreset); });
@@ -1181,56 +1242,57 @@
         return bf;
     }
 
-    function doAddFlicker() {
+    function doAddFlicker(a) {
         if (!needProject()) return;
         var def = activeComp() || compById(getS("after.compId", "")) || compById(getS("before.compId", ""));
-        var mode = askFlickerMode();
+        var mode = a ? a.mode : askFlickerMode();
         if (!mode) return;
         if (mode === "beat") {
             setStatus("Flicker to beats: pick the music layer...", 0, "busy");
             var bf = loadBeatFlicker(), stop = null;
             bf.onNewLayer = function (c, l) { l.label = 5; stop = stopAtOutro(c, l); };
-            var res = bf.flickerToBeats(def);                  // its own dialog + one undo group
+            var res = a ? bf.runFlicker(a.beat) : bf.flickerToBeats(def);   // its own dialog + one undo group
             if (res) setStatus("Beat flicker: " + res.message + (stop !== null ? " Stops at the outro (" + stop.toFixed(2) + " s)." : ""), 100, "ok");
             else setStatus("Beat flicker cancelled.", 0, "warn");
             return;
         }
-        var comp = pickComp("Add Final Flicker", "Comp to add the 'final flicker main' adjustment layer to (at the top).", def);
+        var comp = a ? a.comp : pickComp("Add Final Flicker", "Comp to add the 'final flicker main' adjustment layer to (at the top).", def);
         if (!comp) return;
         var end = null;
         undo("Add Final Flicker", function () { end = stopAtOutro(comp, addPresetLayer(comp, "Final Flicker", cfg().flickerPreset)); });
         setStatus("Added 'Final Flicker' at the top of '" + comp.name + "'" + (end !== null ? ", up to the outro (" + end.toFixed(2) + " s)" : "") + ".", 100, "ok");
     }
 
-    function doRenderAfter() {
+    function magicSharpFixWanted(risky) {
+        if (!risky.length) return false;
+        var lines = [], ramps = 0;
+        for (var i = 0; i < risky.length; i++) {
+            lines.push("'" + risky[i].layer.name + "' in '" + risky[i].comp.name + "'" + (risky[i].frozen ? " (frozen)" : " (time-remapped, NOT frozen)"));
+            if (!risky[i].frozen) ramps++;
+        }
+        return confirm("These layers read a comp with BCC Magic Sharp through time remap / freeze. That makes Magic Sharp fail the render:\n\n" + lines.join("\n") +
+                       "\n\nYes = replace each frozen layer's source with a still of that frame (rendered After CC as TIFF), then render." +
+                       (ramps ? "\nTime-remapped layers that are not frozen cannot be fixed this way." : "") +
+                       "\nNo = render without changing them.", false, "ExportFlow - Magic Sharp check");
+    }
+
+    function doRenderAfter(a) {
         if (!needProject()) return;
-        if (EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nRender anyway?")) return;
+        if (!a && EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nRender anyway?")) return;
         if (topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
         var bad = colorSetupProblems();
         if (bad.length) { alert("ExportFlow: project color settings differ from your setup, so nothing was rendered:\n\n- " + bad.join("\n- ") + "\n\nFix them in File > Project Settings > Color, then try again."); return; }
         var def = compById(getS("after.compId", "")) || activeComp();
-        var comp = pickComp("Render After CC", "Pick the main comp to export (32 bpc, sRGB IEC61966-2.1).", def);
+        var comp = a ? a.comp : pickComp("Render After CC", "Pick the main comp to export (32 bpc, sRGB IEC61966-2.1).", def);
         if (!comp) return;
         setS("after.compId", comp.id);
-        var risky = riskyLayers(comp), fix = false;
-        if (risky.length) {
-            var lines = [], ramps = 0;
-            for (var i = 0; i < risky.length; i++) {
-                lines.push("'" + risky[i].layer.name + "' in '" + risky[i].comp.name + "'" + (risky[i].frozen ? " (frozen)" : " (time-remapped, NOT frozen)"));
-                if (!risky[i].frozen) ramps++;
-            }
-            var msg = "These layers read a comp with BCC Magic Sharp through time remap / freeze. That makes Magic Sharp fail the render:\n\n" + lines.join("\n") +
-                      "\n\nYes = replace each frozen layer's source with a still of that frame (rendered After CC as TIFF), then render." +
-                      (ramps ? "\nTime-remapped layers that are not frozen cannot be fixed this way." : "") +
-                      "\nNo = render without changing them.";
-            var ans = confirm(msg, false, "ExportFlow - Magic Sharp check");
-            fix = ans;
-        }
+        var fix = a ? a.fix : magicSharpFixWanted(riskyLayers(comp));
         // Ask the Topaz .mp4 name now (not after the render), keep it until Topaz starts.
-        var name = askTopazName(videoTitle(), null);
+        var name = a ? a.name : askTopazName(videoTitle(), null, comp);
         if (!name) return;                         // Cancel = nothing rendered
         setS("after.pendingName", name);
         incrementAndSave();
+        if (getS("motionBlur", "1") === "1") turnOnMotionBlur(motionBlurComps(comp));
         renderComp(comp, "After CC", cfg().afterSpace, fix ? function (cb) {
             replaceFrozenWithStills(riskyLayers(comp), cb);
         } : null, function (res) {
@@ -1241,6 +1303,7 @@
             setS("after.pendingName", "");
             setStatus("After CC rendered: " + decodeURI(res.file.name) + ". Starting Topaz v4 -> " + n + ".mp4...", 0, "busy");
             startTopaz("after", res.file, n, res.frames);
+            event("after-rendered");
         }, getS("after.pendingRecycle", "") === "1");   // going to be deleted: do not import it into the project
         return true;
     }
@@ -1280,12 +1343,12 @@
         return f;
     }
     // "Delete the AE renders" row (Render After CC only); returns a function that stores the answer.
-    function addDeleteRow(w) {
-        var raw = rawBeforeRender();
-        var cb = w.add("checkbox", undefined, "Delete the AE render" + (raw ? "s" : "") + " when Topaz is done, and the unfixed audio copy (Recycle Bin)");
+    function addDeleteRow(w, both) {
+        var raw = both ? null : rawBeforeRender();       // both: the Before CC render is still to be made (add-on)
+        var cb = w.add("checkbox", undefined, "Delete the AE render" + (raw || both ? "s" : "") + " when Topaz is done, and the unfixed audio copy (Recycle Bin)");
         cb.value = getS("deleteLast", "0") === "1";
         var n = w.add("statictext", undefined, (raw ? "Deletes " + decodeURI(raw.name) + " (Before CC, " + (raw.length / 1073741824).toFixed(1) + " GB) and the After CC render made now."
-                                                    : "Deletes the After CC render made now.") +
+                                                    : (both ? "Deletes both AE renders made in this run (Before CC and After CC)." : "Deletes the After CC render made now.")) +
                       " If the audio gets fixed, the \"unfixed audio\" original is deleted too. The final file is kept. If Topaz or the audio fix fails, its source stays.", { multiline: true });
         n.preferredSize = [420, 46];
         return function () {
@@ -1295,7 +1358,19 @@
         };
     }
 
-    function askTopazName(def, src) {
+    // Motion blur row (Render After CC only): on unless you untick it, remembered.
+    function addBlurRow(w, main) {
+        var comps = motionBlurComps(main);
+        if (!comps.length) return function () {};
+        var cb = w.add("checkbox", undefined, "Motion blur on for all layers in: " + compNames(comps));
+        cb.preferredSize = [420, 20];
+        cb.helpTip = "Switches motion blur on for every layer in these comps before the render: " + compNames(comps) + ". It stays on in the project. The render takes longer with it.";
+        cb.value = getS("motionBlur", "1") === "1";
+        return function () { setS("motionBlur", cb.value ? "1" : "0"); };
+    }
+
+    // src = the render to run on (Topaz only), or null with main = the comp that is about to be rendered.
+    function askTopazName(def, src, main, both) {
         setS("after.pendingRecycle", ""); setS("after.recycleBefore", ""); setS("after.pendingChannel", "");
         var chans = channelList(), chDd = null;
         // Folder for the picked answer; null = nothing picked yet.
@@ -1331,7 +1406,8 @@
         check();
         var pickAudio = addAudioRow(w);
         var pickCh = driveOn() ? addChannelRow(w, true) : null;
-        var pickDel = src ? null : addDeleteRow(w);
+        var pickBlur = src || !main ? null : addBlurRow(w, main);
+        var pickDel = src ? null : addDeleteRow(w, both);
         var bg = w.add("group"); bg.alignment = ["right", "top"];
         bg.add("button", undefined, "Cancel", { name: "cancel" });
         var go = bg.add("button", undefined, src ? "Start Topaz" : "Render", { name: "ok" });
@@ -1353,6 +1429,7 @@
         setS("after.pendingUpload", up);
         setS("after.pendingAudio", pickAudio());
         if (pickDel) pickDel();
+        if (pickBlur) pickBlur();
         var name = safeName(e.text.replace(/\.mp4$/i, ""));
         return name || null;
     }
@@ -1472,6 +1549,7 @@
             return s;
         }
         function sep() { var p = pal.add("panel"); p.preferredSize = [W, 1]; p.margins = 0; }
+        if (typeof EF.addonUI === "function") EF.addonUI({ head: head, btn: btn, info: info, sep: sep });
 
         var hg = pal.add("group"); hg.orientation = "row"; hg.alignment = ["fill", "top"]; hg.margins = 0;
         var h1 = hg.add("statictext", undefined, "BEFORE CC"); h1.alignment = ["left", "center"];
@@ -1493,7 +1571,7 @@
         info("Asks: sync to beat? Yes = BeatFlicker,\nNo = preset. Stops at the outro");
         sep();
         head("AFTER CC");
-        var b5 = btn("6. Render After CC", "Checks color settings and Magic Sharp freeze layers, Increment and Save, pick the main comp, render at 32 bpc / sRGB IEC61966-2.1 with the same templates, go back to 8 bpc / None. Then Topaz Proteus v4 2x (2160x2880) runs in the background. When you click it asks everything up front: the .mp4 file name (filled in with the video title), which channel's folder it goes to (if you set channels in Settings), what to do if the audio peaks too high (Fix audio / Don't fix / Ask me after Topaz)" + (driveOn() ? ", the Drive folder" : "") + " and whether to delete the AE renders once Topaz is done, so you can walk away while it renders, runs Topaz" + (driveOn() ? ", fixes the audio and uploads." : " and fixes the audio.") );
+        var b5 = btn("6. Render After CC", "Checks color settings and Magic Sharp freeze layers, Increment and Save, pick the main comp, render at 32 bpc / sRGB IEC61966-2.1 with the same templates, go back to 8 bpc / None. Then Topaz Proteus v4 2x (2160x2880) runs in the background. When you click it asks everything up front: the .mp4 file name (filled in with the video title), which channel's folder it goes to (if you set channels in Settings), what to do if the audio peaks too high (Fix audio / Don't fix / Ask me after Topaz)" + (driveOn() ? ", the Drive folder" : "") + ", whether to turn on motion blur for all layers in the clips, outro and text comps, and whether to delete the AE renders once Topaz is done, so you can walk away while it renders, runs Topaz" + (driveOn() ? ", fixes the audio and uploads." : " and fixes the audio.") );
         info("Final: 32 bpc / sRGB IEC61966-2.1 (checked)\n> Topaz v4 2x .mp4. Asks all first (go AFK)");
         var acb = pal.add("checkbox", undefined, "Audio level check (fix only if needed)");
         acb.value = audioCheckOn();
@@ -1556,11 +1634,21 @@
         return pal;
     }
 
-    // Test hooks (used only by the test runner; not called by the panel).
+    // For the tests and an optional add-on; not called by the panel itself.
     EF._t = { incrementAndSave: incrementAndSave, videoTitle: videoTitle, riskyLayers: riskyLayers, colorSetupProblems: colorSetupProblems,
               renderComp: renderComp, startTopaz: startTopaz, addPresetLayer: addPresetLayer, getS: getS, setS: setS,
               doRenderBefore: doRenderBefore, doImportTopaz: doImportTopaz, doAddCC: doAddCC, doAddFlicker: doAddFlicker, doRenderAfter: doRenderAfter,
-              doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, channelList: channelList, rawBeforeRender: rawBeforeRender, cfg: cfg };
+              doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, channelList: channelList, rawBeforeRender: rawBeforeRender, cfg: cfg,
+              motionBlurComps: motionBlurComps, turnOnMotionBlur: turnOnMotionBlur, compNames: compNames, topRawLayer: topRawLayer, findOutroLayer: findOutroLayer,
+              magicSharpFixWanted: magicSharpFixWanted, loadBeatFlicker: loadBeatFlicker, needProject: needProject, topazRunning: topazRunning, allComps: allComps,
+              compById: compById, layerByIdIn: layerByIdIn, layerId: layerId, activeComp: activeComp, action: action, setStatus: setStatus, helperDir: helperDir };
+
+    // Optional add-on with extra buttons: ExportFlow_helper\\addon.jsx. Not part of ExportFlow.
+    (function () {
+        var f = new File(helperDir().fsName + "\\addon.jsx");
+        EF.addonUI = EF.onEvent = null;
+        if (f.exists) try { $.evalFile(f); } catch (e) { alert("ExportFlow: the add-on could not be loaded.\n" + e.toString()); }
+    })();
 
     if (!$.global.ExportFlow_noUI) build(thisObj);
 })(this);

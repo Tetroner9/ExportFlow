@@ -479,6 +479,9 @@
     // Used by ExportFlow's "Add Final Flicker": shows the Flicker to Beats dialog (comp pre-picked) and runs it.
     // Returns {count, bpm, layer, prop, message}, or null if the user cancelled. Errors are thrown to the caller.
     BF.flickerToBeats = function (defComp) { var o = askOptions(false, defComp); return o ? run(o) : null; };
+    // The same in two parts: ask now, run later.
+    BF.askFlicker = function (defComp) { return askOptions(false, defComp); };
+    BF.runFlicker = function (o) { return run(o); };
 
     BF._t = { detectBeats: detectBeats, readLoudness: readLoudness, keyFlicker: keyFlicker, run: run, newFlickerLayer: newFlickerLayer, numberParams: numberParams };
 

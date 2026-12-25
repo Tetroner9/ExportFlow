@@ -58,6 +58,8 @@ THE BUTTONS
                        (set and checked by the panel, then put back to 8 bpc / None),
                        asks everything first (file name, channel if you set any, audio fix choice, Drive folder in the Drive edition),
                        so you can go AFK: render -> Topaz Proteus v4 2x (2160x2880) -> <name>.mp4 -> audio fix (if needed)
+                       "Motion blur on for all layers in: ..." (ticked at first, remembered): switches motion blur
+                       on in the clips comp, the outro precomp and the text comp before the render.
                        Optional "Delete the AE renders when Topaz is done": the After CC render and this project's
                        Before CC render go to the Recycle Bin (only if the Topaz file is complete),
                        and so does the "unfixed audio" original when the audio gets fixed.
