@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "4.0.1";
+    EF.VERSION = "4.1";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -1355,21 +1355,61 @@
         setStatus("Added 'CC ghfxz v2' at the top of '" + comp.name + "'.", 100, "ok");
     }
 
-    // "Sync to the beat?" -> "beat", "preset" or null (cancelled).
+    // Rand Freq (how fast S_Flicker flickers) saved in a .ffx preset, or null when it has none.
+    function presetRandFreq(path) {
+        var f = new File(path), s = "", at, d, b = [], i, exp, m = 0;
+        if (!f.exists) return null;
+        try { f.encoding = "BINARY"; if (!f.open("r")) return null; s = f.read(); f.close(); } catch (e) { return null; }
+        at = s.indexOf("S_Flicker-0053"); d = -1;                             // named twice: its description, then its value
+        while (at >= 0 && d < 0) {
+            i = s.indexOf("S_Flicker-", at + 14);
+            d = s.indexOf("cdat", at);
+            if (d >= 0 && i >= 0 && d > i) d = -1;
+            at = s.indexOf("S_Flicker-0053", at + 14);
+        }
+        if (d < 0) return null;
+        for (i = 0; i < 8; i++) b.push(s.charCodeAt(d + 8 + i) & 255);       // "cdat", 4 bytes length, then a big-endian double
+        exp = ((b[0] & 127) << 4) | (b[1] >> 4);
+        if (exp === 0 || exp === 2047) return null;
+        for (i = 7; i >= 2; i--) m = (m + b[i]) / 256;
+        m = 1 + ((b[1] & 15) + m) / 16;
+        m = m * Math.pow(2, exp - 1023);
+        if (b[0] & 128) return null;
+        return Math.round(m * 1000) / 1000;
+    }
+    // "Rand Freq" row for a dialog. Starts with the number used last time, else the preset's own.
+    // Returns { row, read }: read() gives a number, null (empty = leave it as it is) or undefined (not a number, already said so).
+    function addFreqRow(w, labelWidth) {
+        var own = presetRandFreq(cfg().flickerPreset), g = w.add("group"); g.orientation = "row"; g.spacing = 6;
+        g.add("statictext", undefined, "Rand Freq (S_Flicker):").preferredSize = [labelWidth, 20];
+        var e = g.add("edittext", undefined, getS("flickerFreq", own === null ? "30" : String(own))); e.characters = 6;
+        e.helpTip = "How fast S_Flicker flickers: higher = faster. Used for the flicker preset and for the beat flicker. Empty = leave it as it is" + (own === null ? "." : " (your preset has " + own + ").");
+        g.add("statictext", undefined, "higher = faster" + (own === null ? "" : ", your preset has " + own)).preferredSize = [220, 20];
+        return { row: g, read: function () {
+            var t = e.text.replace(/^\s+|\s+$/g, "").replace(",", ".");
+            if (t !== "" && !/^(\d+\.?\d*|\.\d+)$/.test(t)) { alert("ExportFlow: Rand Freq must be a number, for example 10. Leave it empty to keep the preset's own."); return undefined; }
+            setS("flickerFreq", t);
+            return t === "" ? null : parseFloat(t);
+        } };
+    }
+
+    // "Sync to the beat?" and Rand Freq -> { mode: "beat" or "preset", randFreq } or null (cancelled).
     function askFlickerMode() {
         var w = new Window("dialog", "ExportFlow - Add Final Flicker");
         w.orientation = "column"; w.alignChildren = ["fill", "top"]; w.spacing = 10; w.margins = 14;
+        var fr = addFreqRow(w, 140);
         w.add("statictext", undefined, "Should the flicker be synced to the music's beat?");
         var g = w.add("group"); g.alignment = ["right", "top"];
         var bCancel = g.add("button", undefined, "Cancel", { name: "cancel" });
         var bPreset = g.add("button", undefined, "No, default preset");
         var bBeat = g.add("button", undefined, "Yes, sync to beat", { name: "ok" });
-        var mode = null;
-        bBeat.onClick = function () { mode = "beat"; w.close(1); };
-        bPreset.onClick = function () { mode = "preset"; w.close(1); };
-        bCancel.onClick = function () { mode = null; w.close(2); };
+        var res = null;
+        function pick(mode) { var v = fr.read(); if (v === undefined) return; res = { mode: mode, randFreq: v }; w.close(1); }
+        bBeat.onClick = function () { pick("beat"); };
+        bPreset.onClick = function () { pick("preset"); };
+        bCancel.onClick = function () { res = null; w.close(2); };
         w.show();
-        return mode;
+        return res;
     }
     // Loads BeatFlicker (shipped in ExportFlow_helper) without building its panel; returns its API.
     function loadBeatFlicker() {
@@ -1385,22 +1425,31 @@
     function doAddFlicker(a) {
         if (!needProject()) return;
         var def = activeComp() || compById(getS("after.compId", "")) || compById(getS("before.compId", ""));
-        var mode = a ? a.mode : askFlickerMode();
-        if (!mode) return;
+        var q = a || askFlickerMode();
+        if (!q) return;
+        var mode = q.mode;
         if (mode === "beat") {
             setStatus("Flicker to beats: pick the music layer...", 0, "busy");
             var bf = loadBeatFlicker(), stop = null;
             bf.onNewLayer = function (c, l) { l.label = 5; stop = stopAtOutro(c, l); };
-            var res = a ? bf.runFlicker(a.beat) : bf.flickerToBeats(def);   // its own dialog + one undo group
+            var res = a ? bf.runFlicker(a.beat) : bf.flickerToBeats(def, q.randFreq);   // its own dialog + one undo group
             if (res) setStatus("Beat flicker: " + res.message + (stop !== null ? " Stops at the outro (" + stop.toFixed(2) + " s)." : ""), 100, "ok");
             else setStatus("Beat flicker cancelled.", 0, "warn");
             return;
         }
         var comp = a ? a.comp : pickComp("Add Final Flicker", "Comp to add the 'final flicker main' adjustment layer to (at the top).", def);
         if (!comp) return;
-        var end = null;
-        undo("Add Final Flicker", function () { end = stopAtOutro(comp, addPresetLayer(comp, "Final Flicker", cfg().flickerPreset)); });
-        setStatus("Added 'Final Flicker' at the top of '" + comp.name + "'" + (end !== null ? ", up to the outro (" + end.toFixed(2) + " s)" : "") + ".", 100, "ok");
+        var end = null, freq = "";
+        undo("Add Final Flicker", function () {
+            var lay = addPresetLayer(comp, "Final Flicker", cfg().flickerPreset), fxs = lay.property("ADBE Effect Parade");
+            if (typeof q.randFreq === "number") {
+                var bf2 = loadBeatFlicker();
+                for (var i = 1; i <= fxs.numProperties; i++) freq = bf2.setRandFreq(fxs.property(i), q.randFreq, true) || freq;
+                if (!freq) freq = "this preset has no Rand Freq";
+            }
+            end = stopAtOutro(comp, lay);
+        });
+        setStatus("Added 'Final Flicker' at the top of '" + comp.name + "'" + (end !== null ? ", up to the outro (" + end.toFixed(2) + " s)" : "") + (freq ? ", " + freq : "") + ".", 100, "ok");
     }
 
     function magicSharpFixWanted(risky) {
@@ -1710,8 +1759,8 @@
         info("Layers below off, cut at the outro,\nrest goes into the outro precomp");
         var b3 = btn("4. Add CC", "Add an adjustment layer 'CC ghfxz v2' with your GHXZ CC_v2 preset at the top of the comp.");
         info("Adjustment layer with \"ghfxz v2\"\nat the top of the comp");
-        var b4 = btn("5. Add Final Flicker", "First asks if the flicker should be synced to the music's beat. Yes: the BeatFlicker dialog opens (pick the music layer; S_Flicker flashes on every beat). No: adds 'Final Flicker' with your 'final flicker main' preset at the top of the comp you pick. Either way the flicker ends where the outro precomp starts.");
-        info("Asks: sync to beat? Yes = BeatFlicker,\nNo = preset. Stops at the outro");
+        var b4 = btn("5. Add Final Flicker", "First asks for S_Flicker's Rand Freq (how fast it flickers) and if the flicker should be synced to the music's beat. Yes: the BeatFlicker dialog opens (pick the music layer; S_Flicker flashes on every beat). No: adds 'Final Flicker' with your 'final flicker main' preset at the top of the comp you pick. Either way the flicker ends where the outro precomp starts.");
+        info("Asks Rand Freq + sync to beat? Yes =\nBeatFlicker, No = preset. Until the outro");
         sep();
         head("AFTER CC");
         var b5 = btn("6. Render After CC", "Checks color settings and Magic Sharp freeze layers, Increment and Save, pick the main comp, render at 32 bpc / sRGB IEC61966-2.1 with the same templates, go back to 8 bpc / None. Then Topaz Proteus v4 2x (2160x2880) runs in the background. When you click it asks everything up front: the .mp4 file name (filled in with the video title), which channel's folder it goes to (if you set channels in Settings), what to do if the audio peaks too high (Fix audio / Don't fix / Ask me after Topaz)" + (driveOn() ? ", the Drive folder" : "") + ", whether to turn on motion blur for all layers in the clips, outro and text comps, and whether to delete the AE renders once Topaz is done, so you can walk away while it renders, runs Topaz" + (driveOn() ? ", fixes the audio and uploads." : " and fixes the audio.") );
@@ -1784,7 +1833,7 @@
               doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, channelList: channelList, rawBeforeRender: rawBeforeRender, cfg: cfg,
               motionBlurComps: motionBlurComps, turnOnMotionBlur: turnOnMotionBlur, compNames: compNames, topRawLayer: topRawLayer, findOutroLayer: findOutroLayer,
               outroChoices: outroChoices, outroRawChoices: outroRawChoices, fillList: fillList, soloOutroRaw: soloOutroRaw,
-              magicSharpFixWanted: magicSharpFixWanted, loadBeatFlicker: loadBeatFlicker, needProject: needProject, topazRunning: topazRunning, allComps: allComps,
+              magicSharpFixWanted: magicSharpFixWanted, loadBeatFlicker: loadBeatFlicker, addFreqRow: addFreqRow, presetRandFreq: presetRandFreq, needProject: needProject, topazRunning: topazRunning, allComps: allComps,
               compById: compById, layerByIdIn: layerByIdIn, layerId: layerId, activeComp: activeComp, action: action, setStatus: setStatus, helperDir: helperDir };
 
     // The "Do everything (1 to 6)" button: ExportFlow_helper\\do-everything.jsx.

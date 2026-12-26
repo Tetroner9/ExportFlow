@@ -230,6 +230,27 @@
         return times.length;
     }
 
+    // Sets S_Flicker's Rand Freq (how fast it flickers) and returns a short note for the status line.
+    // Keyframes or an expression on it are only replaced on a layer that was just made (force).
+    function setRandFreq(fx, value, force) {
+        var p = null;
+        for (var i = 1; i <= fx.numProperties && !p; i++) {
+            var q = fx.property(i);
+            if (q.matchName === "S_Flicker-0053" || /^rand freq/i.test(q.name)) p = q;
+        }
+        if (!p) return "";
+        var expr = false;
+        try { expr = p.expressionEnabled; } catch (e) {}
+        if (!force && (p.numKeys > 0 || expr)) return "Rand Freq left as it was (it has " + (expr ? "an expression" : "keyframes") + ")";
+        if (expr) p.expressionEnabled = false;
+        clearKeys(p);
+        var v = value;
+        if (p.hasMin && v < p.minValue) v = p.minValue;
+        if (p.hasMax && v > p.maxValue) v = p.maxValue;
+        p.setValue(v);
+        return "Rand Freq " + v + (v !== value ? " (" + value + " is outside its range)" : "");
+    }
+
     function addMarkers(music, beatTimes) {
         var mk = music.property("ADBE Marker");
         for (var i = mk.numKeys; i >= 1; i--) if (mk.keyValue(i).comment === "beat") mk.removeKey(i);
@@ -407,8 +428,8 @@
             if (o.markers) addMarkers(o.music, times);
             if (o.markersOnly) return;
 
-            var f = o.flicker;
-            if (!f) f = newFlickerLayer(comp);
+            var f = o.flicker, isNew = !f;
+            if (isNew) f = newFlickerLayer(comp);
             res.layer = f.layer.name;
             var prop;
             if (o.driveIndex === 0) prop = f.layer.property("ADBE Transform Group").property("ADBE Opacity");
@@ -417,13 +438,14 @@
                 prop = ps[o.driveIndex - 1] ? ps[o.driveIndex - 1].prop : null;
                 if (!prop) throw new Error("Parameter '" + o.driveName + "' not found on " + f.fx.name + ".");
             }
+            if (typeof o.randFreq === "number" && !/^rand freq/i.test(prop.name)) res.freq = setRandFreq(f.fx, o.randFreq, isNew);
             try { if (prop.expressionEnabled) { prop.expressionEnabled = false; res.exprOff = true; } } catch (e) {}
             keyFlicker(prop, times, fd, o.len, o.peak, o.rest, o.hard, Math.max(0, Math.min(f.layer.inPoint, times[0] - fd)));
             res.prop = prop.name;
         });
         var msg = res.count + " beats (~" + res.bpm + " BPM)";
         if (o.markersOnly) res.message = msg + " marked on '" + o.music.name + "'.";
-        else res.message = msg + " -> " + res.layer + " > " + res.prop + (res.exprOff ? " (its expression was turned off)" : "") + ".";
+        else res.message = msg + " -> " + res.layer + " > " + res.prop + (res.exprOff ? " (its expression was turned off)" : "") + (res.freq ? ", " + res.freq : "") + ".";
         setStatus(res.message, "ok");
         return res;
     }
@@ -478,7 +500,9 @@
     // Test hooks (used only by the tests; not called by the panel).
     // Used by ExportFlow's "Add Final Flicker": shows the Flicker to Beats dialog (comp pre-picked) and runs it.
     // Returns {count, bpm, layer, prop, message}, or null if the user cancelled. Errors are thrown to the caller.
-    BF.flickerToBeats = function (defComp) { var o = askOptions(false, defComp); return o ? run(o) : null; };
+    // randFreq: a number for S_Flicker's Rand Freq, or null = leave it.
+    BF.flickerToBeats = function (defComp, randFreq) { var o = askOptions(false, defComp); if (o) o.randFreq = randFreq; return o ? run(o) : null; };
+    BF.setRandFreq = setRandFreq;
     // The same in two parts: ask now, run later.
     BF.askFlicker = function (defComp) { return askOptions(false, defComp); };
     BF.runFlicker = function (o) { return run(o); };

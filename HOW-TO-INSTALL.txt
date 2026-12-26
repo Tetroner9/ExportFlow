@@ -59,7 +59,8 @@ Do everything (1 to 6) - asks everything first (comps, raw outro clip, flicker, 
                        Asks which precomp is the outro (any name; one with "outro" in its name is
                        picked for you) and remembers it for this project and for Add Final Flicker.
 4. Add CC            - adjustment layer with the CC preset at the top of the comp
-5. Add Final Flicker - asks "sync to the beat?": Yes = BeatFlicker dialog (flicker on the music beats),
+5. Add Final Flicker - asks for the Rand Freq of S_Flicker (how fast it flickers, empty = keep the preset's own)
+   and "sync to the beat?": Yes = BeatFlicker dialog (flicker on the music beats),
    No = adjustment layer with the flicker preset at the top of the comp.
    The flicker ends where the outro precomp starts (the one picked in Cut to Outro)
 6. Render After CC   - pick the main comp; the final render is always 32 bpc / sRGB IEC61966-2.1

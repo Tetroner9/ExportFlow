@@ -1,6 +1,9 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+4.1
+- 5. Add Final Flicker and Do everything now ask for the Rand Freq of S_Flicker (how fast it flickers), for your flicker preset and for the flicker on the beat. The box shows what your preset has and remembers your last number. Leave it empty to keep it as it is.
+
 4.0.1
 - Fixed: motion blur was only switched on for the final render, so the moves of your clips had none: they are already part of the raw render from step 1. Now 1. Render Before CC switches it on too, for every layer in the raw clips comp and its outro, also in Do everything. You can untick it. The raw render takes longer with it.
 

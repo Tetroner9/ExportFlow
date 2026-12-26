@@ -35,6 +35,7 @@
         }
         function fill(d, items, sel) { d.removeAll(); for (var k = 0; k < items.length; k++) d.add("item", items[k]); if (items.length) d.selection = Math.max(0, sel); }
         var dRaw = row("Raw clips comp:"), dTop = row("Put Topaz above:"), dOut = row("Outro precomp:"), dRawO = row("Raw clip in outro:"), dMain = row("Main comp (final):"), dFl = row("Final flicker:");
+        var fr = T.addFreqRow(w, 150);
         var warn = w.add("statictext", undefined, " ", { multiline: true }); warn.preferredSize = [476, 46];
         try { warn.graphics.foregroundColor = warn.graphics.newPen(warn.graphics.PenType.SOLID_COLOR, [1, 0.8, 0.3], 1); } catch (e0) {}
         var layers = [], outros = null, raws = null;
@@ -74,13 +75,19 @@
         var modes = ["preset", "beat", "none"], last = T.getS("auto.flicker", "preset"), ms = 0;
         for (i = 0; i < modes.length; i++) if (modes[i] === last) ms = i;
         fill(dFl, ["Final flicker preset", "Synced to the beat (its questions come next)", "No flicker"], ms);
+        dFl.onChange = function () { if (dFl.selection) fr.row.enabled = modes[dFl.selection.index] !== "none"; };
+        dFl.onChange();
         w.add("statictext", undefined, "The raw outro clip is soloed for the raw render only. The other questions come next.");
         var g = w.add("group"); g.alignment = ["right", "top"];
         g.add("button", undefined, "Cancel", { name: "cancel" });
-        g.add("button", undefined, "Next", { name: "ok" });
+        var freq = null;
+        g.add("button", undefined, "Next", { name: "ok" }).onClick = function () {
+            if (fr.row.enabled) { freq = fr.read(); if (freq === undefined) return; }
+            w.close(1);
+        };
         if (w.show() !== 1) return null;
         var a = { raw: comps[dRaw.selection.index], main: comps[dMain.selection.index], targetId: dTop.selection ? layers[dTop.selection.index] : 0,
-                  outro: outros.layers[dOut.selection.index], outroRawId: raws.ids[dRawO.selection.index], mode: modes[dFl.selection.index] };
+                  outro: outros.layers[dOut.selection.index], outroRawId: raws.ids[dRawO.selection.index], mode: modes[dFl.selection.index], randFreq: freq };
         a.outroId = a.outro ? T.layerId(a.outro) : 0;
         T.setS("auto.flicker", a.mode);
         return a;
@@ -103,12 +110,13 @@
             a.bf = T.loadBeatFlicker();
             a.beat = a.bf.askFlicker(a.main);
             if (!a.beat) return;
+            a.beat.randFreq = a.randFreq;
             a.musicId = T.layerId(a.beat.music); a.beatCompId = a.beat.comp.id;
         }
         a.fix = T.magicSharpFixWanted(T.riskyLayers(a.main));
         a.name = T.askTopazName(T.videoTitle(), null, a.main, true);
         if (!a.name) return;                                   // Cancel anywhere = nothing started
-        EF.auto = { rawId: a.raw.id, mainId: a.main.id, targetId: a.targetId, outroId: a.outroId, mode: a.mode, beat: a.beat, musicId: a.musicId,
+        EF.auto = { rawId: a.raw.id, mainId: a.main.id, targetId: a.targetId, outroId: a.outroId, mode: a.mode, randFreq: a.randFreq, beat: a.beat, musicId: a.musicId,
                     beatCompId: a.beatCompId, fix: a.fix, name: a.name, title: T.videoTitle(), step: 1 };
         EF.lock = LOCK;
         EF.statusPrefix = "Auto 1/6: ";
@@ -159,8 +167,8 @@
                 if (a.mode === "beat") {
                     a.beat.comp = T.compById(a.beatCompId); a.beat.music = a.beat.comp ? T.layerByIdIn(a.beat.comp, a.musicId) : null;
                     if (!a.beat.music) throw new Error("the music layer was deleted");
-                    T.doAddFlicker({ mode: "beat", beat: a.beat });
-                } else if (a.mode === "preset") T.doAddFlicker({ mode: "preset", comp: raw });
+                    T.doAddFlicker({ mode: "beat", beat: a.beat, randFreq: a.randFreq });
+                } else if (a.mode === "preset") T.doAddFlicker({ mode: "preset", comp: raw, randFreq: a.randFreq });
             } else if (n === 6) {
                 if (T.getS("after.pendingRecycle", "") === "1") { var r = T.rawBeforeRender(); T.setS("after.recycleBefore", r ? r.fsName : ""); }
                 async = T.doRenderAfter({ comp: main, name: a.name, fix: a.fix }) === true;
@@ -176,7 +184,7 @@
 
     EF.autoUI = function (ui) {
         ui.head("ALL IN ONE");
-        var b = ui.btn("Do everything (1 to 6)", "Asks everything first (comps, outro, flicker, file name, channel, audio, motion blur, delete), then does steps 1 to 6 by itself: raw render, Topaz v3, import, cut to outro, CC, flicker, final render, Topaz v4 and the audio fix. If a step fails it stops there and you can go on with the normal buttons.");
+        var b = ui.btn("Do everything (1 to 6)", "Asks everything first (comps, outro, flicker and its Rand Freq, file name, channel, audio, motion blur, delete), then does steps 1 to 6 by itself: raw render, Topaz v3, import, cut to outro, CC, flicker, final render, Topaz v4 and the audio fix. If a step fails it stops there and you can go on with the normal buttons.");
         ui.info("Asks everything first, then runs all six\nsteps by itself, up to the final .mp4");
         ui.sep();
         b.onClick = T.action("Do everything", doEverything);

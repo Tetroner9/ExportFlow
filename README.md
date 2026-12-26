@@ -51,13 +51,13 @@ Use a 1080x1440 clip because Topaz keeps separate model files for different fram
 | **2. Import Topaz** | Adds the Topaz file directly above your raw clips, lined up with them. |
 | **3. Cut to Outro** | Turns off the layers below the Topaz clip, cuts the clip where the outro starts, and puts the rest inside the outro precomp with Motion Tile. It asks which precomp is the outro (any name) and remembers your choice. |
 | **4. Add CC** | Adds an adjustment layer with your color correction preset at the top of the comp. |
-| **5. Add Final Flicker** | Adds your flicker preset, or a flicker synced to the beat of the music. It stops where the outro starts (the precomp you picked in step 3 in this project, or one with "outro" in its name). |
+| **5. Add Final Flicker** | Asks for the Rand Freq of S_Flicker (how fast it flickers; leave it empty to keep the preset's own), then adds your flicker preset, or a flicker synced to the beat of the music. It stops where the outro starts (the precomp you picked in step 3 in this project, or one with "outro" in its name). |
 | **6. Render After CC** | Renders the main comp at 32 bpc in sRGB, then makes the final 2x `.mp4` with Topaz Proteus v4. |
 | **Do everything (1 to 6)** | Does all six steps by itself, at the top of the panel. |
 
 **Do everything** asks all its questions in two windows (three if the flicker follows the beat) before it starts, so you can walk away afterwards:
 
-1. The raw clips comp, the layer to put the Topaz clip above, the outro precomp and its raw clip, the main comp, and the flicker: your preset, synced to the beat, or none. It guesses these, so usually you only check them.
+1. The raw clips comp, the layer to put the Topaz clip above, the outro precomp and its raw clip, the main comp, and the flicker: your preset, synced to the beat, or none, with the Rand Freq of S_Flicker. It guesses these, so usually you only check them.
 2. The same questions as **Render After CC** (below).
 
 It needs a color correction preset, which you pick in **Settings**. Start it on a project that has no Topaz clip or CC layer yet; the first window warns you if it finds one. If a step fails, it stops there and says which one, and you can go on with the normal buttons. To stop it yourself, press **Cancel** while Topaz runs, or **Stop** in the Render Queue while After Effects renders.
