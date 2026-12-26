@@ -70,7 +70,7 @@ It needs a color correction preset, which you pick in **Settings**. Start it on 
 - whether to turn on motion blur (on by default) for every layer in your clips, outro and text comps
 - whether to move the After Effects renders to the Recycle Bin once the Topaz file is complete
 
-**Motion blur.** The panel looks inside the main comp for the clips comp (the one you rendered in step 1, or one with "all clips" in its name), its outro precomp, and the text comp (one with "text", "caption" or "subtitle" in its name). The window lists the ones it found. The switches stay on in the project afterwards.
+**Motion blur.** It is switched on before both renders, because the moves of your clips are already part of the raw render. **Render Before CC** does it for every layer in the raw clips comp and its outro, and has its own checkbox. For **Render After CC**, the panel looks inside the main comp for the clips comp (the one you rendered in step 1, or one with "all clips" in its name), its outro precomp, and the text comp (one with "text", "caption" or "subtitle" in its name). The window lists the ones it found. The switches stay on in the project afterwards.
 
 **Channels (optional).** If you make videos for more than one channel, type their names in **Settings > Channels**, separated by commas, for example `Channel A, Channel B`. Each name is a folder inside your export folder, created when it's first needed. The panel then asks which channel each video is for and puts the finished `.mp4` in that folder. An "unfixed audio" copy stays in the Topaz folder. Leave the field empty and everything goes to the Topaz folder, without the question.
 

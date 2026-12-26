@@ -48,6 +48,8 @@ Do everything (1 to 6) - asks everything first (comps, raw outro clip, flicker, 
                        the Render Queue. Use it on a project without a Topaz clip or CC layer yet.
 1. Render Before CC  - pick the raw clips comp, its outro precomp and the raw clip inside the outro. That clip
                        is soloed for this render (so the outro text and effects stay out) and put back after.
+                       "Motion blur on for all layers..." (ticked at first, remembered) switches motion blur on
+                       in the clips comp and its outro, so the moves of your clips are blurred.
                        Renders the comp at 32 bpc / working space None,
                        then Topaz Proteus v3 runs in the background -> topaz_<name>.mov
 2. Import Topaz      - adds that file directly above the raw clips (changes nothing else)

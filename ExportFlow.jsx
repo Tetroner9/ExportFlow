@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "4.0";
+    EF.VERSION = "4.0.1";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -925,7 +925,8 @@
         } catch (e) { EF.newsWin = null; }                 // never let the announcement get in the way
     };
 
-    // ------------------------------------------------------------------ motion blur (Render After CC)
+    // ------------------------------------------------------------------ motion blur (both renders)
+    // Render Before CC needs it too: the moves of the raw clips are baked into that render, so step 6 is too late for them.
     // The comps whose layers get motion blur for the final render, looked up inside the main comp: the clips
     // comp ("all clips...", or the one rendered with Render Before CC), its outro precomp and the text comp.
     function motionBlurComps(main) {
@@ -982,6 +983,7 @@
         setS("before.compId", comp.id);
         if (a.outro) rememberOutro(a.outro);
         incrementAndSave();
+        if (getS("motionBlur", "1") === "1") turnOnMotionBlur(a.outro && a.outro.source.id !== comp.id ? [comp, a.outro.source] : [comp]);
         if (a.outro && a.outroRawId) unsolo = soloOutroRaw(a.outro.source, a.outroRawId);     // after saving: the saved version has no solo
         // Remember the layers that are on now: they are what goes into the Topaz file.
         var ids = [], idx = [];
@@ -1031,10 +1033,15 @@
         dOut.onChange = function () { if (dOut.selection) fromOutro(); };
         var t = w.add("statictext", undefined, "The raw clip in the outro is soloed for this render, so its text and effects don't end up in the Topaz file. Solo goes off again afterwards.", { multiline: true });
         t.preferredSize = [476, 34];
+        var cb = w.add("checkbox", undefined, "Motion blur on for all layers in the raw clips comp and its outro");
+        cb.preferredSize = [476, 20];
+        cb.helpTip = "Switches motion blur on for every layer in both comps before the render, so the moves of your clips are blurred in the Topaz file. It stays on in the project. The render takes longer with it.";
+        cb.value = getS("motionBlur", "1") === "1";
         var g2 = w.add("group"); g2.alignment = ["right", "top"];
         g2.add("button", undefined, "Cancel", { name: "cancel" });
         g2.add("button", undefined, "Render", { name: "ok" });
         if (w.show() !== 1) return null;
+        setS("motionBlur", cb.value ? "1" : "0");
         return { comp: comps[dComp.selection.index], outro: outros.layers[dOut.selection.index], outroRawId: raws.ids[dRaw.selection.index] };
     }
     function fillList(d, c) {
@@ -1491,7 +1498,7 @@
         };
     }
 
-    // Motion blur row (Render After CC only): on unless you untick it, remembered.
+    // Motion blur row (Render After CC and Do everything): on unless you untick it, remembered.
     function addBlurRow(w, main) {
         var comps = motionBlurComps(main);
         if (!comps.length) return function () {};
@@ -1695,7 +1702,7 @@
         bupd.helpTip = "ExportFlow " + EF.VERSION + (driveOn() ? " (Drive edition)" : "") + ". Looks on GitHub for a newer version and installs it after you say yes. The panel also looks once a day when it opens; the button then shows the new version.";
         var bset = hr.add("button", undefined, "Settings"); bset.preferredSize = [70, 20];
         bset.helpTip = "Folders, Topaz install folder, presets and template names.";
-        var b1 = btn("1. Render Before CC", "Increment and Save, pick the raw clips comp, its outro precomp and the raw clip in the outro (soloed for this render, so the outro text and effects stay out), render it at 32 bpc / working space None with your render + output templates to the export folder, go back to 8 bpc / None. Then Topaz Proteus v3 runs in the background (no window) and makes topaz_<name>.mov in the Topaz folder. The raw render is not imported into the project.");
+        var b1 = btn("1. Render Before CC", "Increment and Save, pick the raw clips comp, its outro precomp and the raw clip in the outro (soloed for this render, so the outro text and effects stay out) and whether to turn on motion blur for all layers in both, render it at 32 bpc / working space None with your render + output templates to the export folder, go back to 8 bpc / None. Then Topaz Proteus v3 runs in the background (no window) and makes topaz_<name>.mov in the Topaz folder. The raw render is not imported into the project.");
         info("Pick raw comp + raw outro clip > 32 bpc\n> Topaz Proteus v3 runs in background");
         var b2 = btn("2. Import Topaz", "Add the Topaz v3 file to the raw comp, directly above the layer you pick (it guesses your topmost raw clip). Changes nothing else. Undo with one Ctrl+Z.");
         info("Adds topaz_<name>.mov directly above\nthe raw clips. Changes nothing else.");

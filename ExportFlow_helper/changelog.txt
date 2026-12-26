@@ -1,6 +1,9 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+4.0.1
+- Fixed: motion blur was only switched on for the final render, so the moves of your clips had none: they are already part of the raw render from step 1. Now 1. Render Before CC switches it on too, for every layer in the raw clips comp and its outro, also in Do everything. You can untick it. The raw render takes longer with it.
+
 4.0
 - New button at the top: Do everything (1 to 6). It asks every question first (comps, outro, flicker, file name, channel, audio, motion blur), then does all six steps by itself up to the finished .mp4, so you can walk away. If a step fails it stops there and says which one, and you can go on with the normal buttons.
 
