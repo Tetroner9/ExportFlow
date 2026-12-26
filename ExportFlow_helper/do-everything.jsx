@@ -72,9 +72,9 @@
         fromRaw();
         dRaw.onChange = function () { if (dRaw.selection) fromRaw(); };
         dOut.onChange = function () { if (dOut.selection) fromOutro(); };
-        var modes = ["preset", "beat", "none"], last = T.getS("auto.flicker", "preset"), ms = 0;
+        var modes = ["preset", "none"], last = T.getS("auto.flicker", "preset"), ms = 0;
         for (i = 0; i < modes.length; i++) if (modes[i] === last) ms = i;
-        fill(dFl, ["Final flicker preset", "Synced to the beat (its questions come next)", "No flicker"], ms);
+        fill(dFl, ["Final flicker preset", "No flicker"], ms);
         dFl.onChange = function () { if (dFl.selection) fr.row.enabled = modes[dFl.selection.index] !== "none"; };
         dFl.onChange();
         w.add("statictext", undefined, "The raw outro clip is soloed for the raw render only. The other questions come next.");
@@ -103,21 +103,14 @@
         if (!a) return;
         if (!a.targetId) { alert("ExportFlow: '" + a.raw.name + "' has no layers."); return; }
         if (a.mode === "preset" && !new File(T.cfg().flickerPreset).exists) {
-            alert("ExportFlow: the Final Flicker preset was not found, nothing was started:\n\n" + T.cfg().flickerPreset + "\n\nPick yours in Settings, or choose another flicker option.");
+            alert("ExportFlow: the Final Flicker preset was not found, nothing was started:\n\n" + T.cfg().flickerPreset + "\n\nPick yours in Settings, or choose \"No flicker\".");
             return;
-        }
-        if (a.mode === "beat") {
-            a.bf = T.loadBeatFlicker();
-            a.beat = a.bf.askFlicker(a.main);
-            if (!a.beat) return;
-            a.beat.randFreq = a.randFreq;
-            a.musicId = T.layerId(a.beat.music); a.beatCompId = a.beat.comp.id;
         }
         a.fix = T.magicSharpFixWanted(T.riskyLayers(a.main));
         a.name = T.askTopazName(T.videoTitle(), null, a.main, true);
         if (!a.name) return;                                   // Cancel anywhere = nothing started
-        EF.auto = { rawId: a.raw.id, mainId: a.main.id, targetId: a.targetId, outroId: a.outroId, mode: a.mode, randFreq: a.randFreq, beat: a.beat, musicId: a.musicId,
-                    beatCompId: a.beatCompId, fix: a.fix, name: a.name, title: T.videoTitle(), step: 1 };
+        EF.auto = { rawId: a.raw.id, mainId: a.main.id, targetId: a.targetId, outroId: a.outroId, mode: a.mode, randFreq: a.randFreq,
+                    fix: a.fix, name: a.name, title: T.videoTitle(), step: 1 };
         EF.lock = LOCK;
         EF.statusPrefix = "Auto 1/6: ";
         try { return T.doRenderBefore({ comp: a.raw, outro: a.outro, outroRawId: a.outroRawId }); }
@@ -164,11 +157,7 @@
                 T.doCutOutro({ comp: raw, outro: o });
             } else if (n === 4) T.doAddCC({ comp: raw });
             else if (n === 5) {
-                if (a.mode === "beat") {
-                    a.beat.comp = T.compById(a.beatCompId); a.beat.music = a.beat.comp ? T.layerByIdIn(a.beat.comp, a.musicId) : null;
-                    if (!a.beat.music) throw new Error("the music layer was deleted");
-                    T.doAddFlicker({ mode: "beat", beat: a.beat, randFreq: a.randFreq });
-                } else if (a.mode === "preset") T.doAddFlicker({ mode: "preset", comp: raw, randFreq: a.randFreq });
+                if (a.mode === "preset") T.doAddFlicker({ comp: raw, randFreq: a.randFreq });
             } else if (n === 6) {
                 if (T.getS("after.pendingRecycle", "") === "1") { var r = T.rawBeforeRender(); T.setS("after.recycleBefore", r ? r.fsName : ""); }
                 async = T.doRenderAfter({ comp: main, name: a.name, fix: a.fix }) === true;

@@ -1,6 +1,9 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+4.2
+- Removed the flicker synced to the beat. 5. Add Final Flicker now asks for the comp and the Rand Freq in one window and adds your flicker preset. Do everything asks for your preset or no flicker.
+
 4.1
 - 5. Add Final Flicker and Do everything now ask for the Rand Freq of S_Flicker (how fast it flickers), for your flicker preset and for the flicker on the beat. The box shows what your preset has and remembers your last number. Leave it empty to keep it as it is.
 

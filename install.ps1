@@ -50,13 +50,12 @@ try {
     Start-Process powershell.exe -Verb RunAs -ArgumentList $args2 -Wait
     return
 }
-# "Add Final Flicker > sync to beat" uses BeatFlicker; take the newest copy from its project folder if it is here.
-$bfSrc = Join-Path (Split-Path $src -Parent) 'BeatFlicker\BeatFlicker.jsx'
-if (Test-Path -LiteralPath $bfSrc) { Copy-Item -LiteralPath $bfSrc -Destination (Join-Path $src 'ExportFlow_helper\BeatFlicker.jsx') -Force }
 Copy-Item -LiteralPath (Join-Path $src 'ExportFlow.jsx') -Destination $panels -Force
 $h = Join-Path $panels 'ExportFlow_helper'
 if (-not (Test-Path -LiteralPath $h)) { New-Item -ItemType Directory -Path $h | Out-Null }
 Copy-Item -Path (Join-Path $src 'ExportFlow_helper\*') -Destination $h -Force
+$old = Join-Path $h 'BeatFlicker.jsx'                                                    # came with 4.1 and older, not used any more
+if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
 Write-Host "Panel installed: $panels"
 
 # Presets that came with the package -> User Presets (skip ones that already exist).
