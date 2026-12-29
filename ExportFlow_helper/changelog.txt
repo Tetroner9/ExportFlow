@@ -1,6 +1,11 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+4.4
+- Two Topaz jobs can never run at the same time any more. If a second one gets started anyway, it waits and starts by itself when the first is done.
+- When After Effects opens while a Topaz job is still going, a small window tells you which one and shows its progress.
+- The panel finds a running Topaz job by itself, also when a crash made it forget that job. The buttons then tell you which job is running and how far it is.
+
 4.3
 - After a crash or restart of After Effects the panel knows its run again: it keeps following a Topaz job that is still going, and picks up the result of one that finished in the meantime.
 - Do everything can go on where it stopped. Open the project, press the button and choose Yes: it uses the answers you gave and only does the steps that are missing.

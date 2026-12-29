@@ -102,7 +102,7 @@
         if (old && old.title === T.videoTitle() &&
             confirm("The last run of this project was interrupted, because After Effects closed or crashed.\n\nYes = go on where it stopped, with the answers you gave.\nNo = start a new run.", false, "ExportFlow - Do everything"))
             return goOn(old);
-        if (T.topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
+        if (T.jobRunning()) { T.jobAlert(); return; }
         var a = askSetup();
         if (!a) return;
         if (!a.targetId) { alert("ExportFlow: '" + a.raw.name + "' has no layers."); return; }
@@ -166,9 +166,9 @@
         return a.mode === "preset" && !fl ? 5 : 6;
     }
     function goOn(a) {
-        var raw = T.compById(a.rawId), main = T.compById(a.mainId), waiting = T.topazRunning();
+        var raw = T.compById(a.rawId), main = T.compById(a.mainId), waiting = T.jobRunning();
         if (!raw || !main || (a.outroId && !T.layerByIdIn(raw, a.outroId))) { remember(null); alert("ExportFlow: a comp or the outro of that run is not in this project any more. Press Do everything again to start a new run."); return; }
-        if (waiting && T.getS("activeStage", "") !== "before") { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
+        if (waiting && (T.getS("activeStage", "") !== "before" || T.getS("before.topazProject", "") !== a.title)) { T.jobAlert(); return; }
         T.setS("after.pendingChannel", a.channel); T.setS("after.pendingAudio", a.audio); T.setS("after.pendingUpload", a.upload); T.setS("after.pendingRecycle", a.recycle);
         if (waiting) { begin(a); T.setStatus("going on when Topaz v3 is done...", 0, "busy"); return; }
         a.step = nextStep(a, raw);

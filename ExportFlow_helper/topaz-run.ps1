@@ -420,6 +420,25 @@ try {
 
     $total = 0; [void][int]::TryParse([string]$J['totalFrames'], [ref]$total)
 
+    # Only one Topaz job at a time on this PC, whoever started it: a second one waits here until the first is done.
+    # Windows frees the lock when a helper ends, also when it was killed.
+    $script:Gate = New-Object Threading.Mutex($false, 'Local\ExportFlowTopaz')
+    $mine = $false; $waited = $false
+    while (-not $mine) {
+        try { $mine = $script:Gate.WaitOne(1000) }
+        catch { if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { $mine = $true } else { throw } }
+        if ($mine) { break }
+        if (-not $waited) { $waited = $true; Write-Log 'Another Topaz job is running: waiting for it.' }
+        if (Test-Cancel) { $Status.state = 'cancelled'; $Status.message = 'Cancelled'; Write-Status -Final; exit 2 }
+        $Status.state = 'queued'; $Status.waiting = '1'; Write-Status
+    }
+    # An ExportFlow engine still running now lost its helper (killed): nobody would finish its file, so it is stopped.
+    try {
+        Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe'" | Where-Object { $_.CommandLine -match '\.status\.txt\.progress' -and $_.CommandLine -match 'tvai_up' } |
+            ForEach-Object { Write-Log "Stopping a leftover Topaz engine ($($_.ProcessId))."; Stop-Process -Id $_.ProcessId -Force; Wait-Process -Id $_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
+    } catch { Write-Log ('Leftover check: ' + $_.Exception.Message) }
+    if ($waited) { $Status.waiting = ''; $Started = Get-Date; Write-Log 'The other job is done: starting.' }
+
     # Does the input have audio?  (Probe warnings, e.g. "Referenced QT chapter track not found"
     # from AE's marker/chapter track, must not count as errors.)
     $probe = Invoke-Probe @('-select_streams','a','-show_entries','stream=index','-of','csv=p=0', $inFile)

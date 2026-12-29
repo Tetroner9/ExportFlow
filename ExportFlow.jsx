@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "4.3";
+    EF.VERSION = "4.4";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -506,9 +506,39 @@
         if (!st) return true;                      // caught mid-write: still running
         return st === "queued" || st === "starting" || st === "running" || st === "paused" || st === "finishing";
     }
+    // Same, but also finds a job the panel doesn't know about (its settings were lost in a crash): the helper's own status
+    // files say which job is going. That job is then shown and followed like one started here.
+    function jobRunning() {
+        if (topazRunning()) return true;
+        try {
+            var fs = new Folder(jobsDir().fsName).getFiles("*.status.txt"), now = new Date().getTime(), i, st, job, best = null;
+            for (i = 0; i < fs.length; i++) {
+                if (!(fs[i] instanceof File) || now - fs[i].modified.getTime() > 60000) continue;       // a live job writes every few seconds
+                st = readKV(fs[i]).state;
+                if (st === "queued" || st === "starting" || st === "running" || st === "paused" || st === "finishing")
+                    if (!best || fs[i].modified > best.modified) best = fs[i];
+            }
+            if (!best) return false;
+            job = readKV(new File(best.fsName.replace(/\.status\.txt$/, ".job.txt")));
+            if (!job.stage) return false;
+            setS("activeStatus", best.fsName); setS("activeStage", job.stage); setS("activeCancel", job.cancel || ""); setS("activePause", job.pause || "");
+            if (job.stage === "before") { setS("before.topazProject", job.project || ""); setS("before.topazOut", ""); }
+            keepSettings();
+            EF.startPolling();
+            return true;
+        } catch (e) { return false; }
+    }
+    function jobText() {
+        var st = readKV(new File(getS("activeStatus", ""))), stage = getS("activeStage", "");
+        var job = readKV(new File(getS("activeStatus", "").replace(/\.status\.txt$/, ".job.txt")));
+        var what = stage === "after" ? "Topaz v4" : (stage === "before" ? "Topaz v3" : (stage === "audio" ? "The audio fix" : "The Drive copy"));
+        return what + (st.state === "paused" ? " is paused" : " is still running") + (Number(st.pct) > 0 ? " (" + st.pct + "%" + (st.eta ? ", ~" + mmss(st.eta) + " left" : "") + ")" : "") +
+               (job.input ? ":\n" + decodeURI(new File(job.input).name) + (job.project ? "  (project: " + job.project + ")" : "") : ".");
+    }
+    function jobAlert() { alert("ExportFlow: " + jobText() + "\n\nOnly one job runs at a time, so nothing new was started. The panel shows its progress; press the button again when it's done.", "ExportFlow"); }
     // stage: "before" / "after" (Topaz) or "audio" (audio level fix of a finished file, written next to it).
     function startTopaz(stage, input, baseName, frames) {
-        if (topazRunning()) throw new Error("A Topaz job is already running. Wait for it or press Cancel.");
+        if (jobRunning()) throw new Error("A Topaz job is already running. Wait for it or press Cancel.");
         var launcher = new File(helperDir().fsName + "\\launch.vbs");
         if (!launcher.exists) throw new Error("Topaz helper not found: " + launcher.fsName);
         var id = stage + "_" + stamp(), jd = jobsDir().fsName;
@@ -517,7 +547,7 @@
         var c = cfg();
         if (stage !== "upload" && !new File(c.topazApp + "\\ffmpeg.exe").exists) throw new Error("Topaz Video engine not found in " + c.topazApp + ". Set the Topaz install folder in Settings.");
         var kv = {
-            stage: stage, input: input.fsName, outDir: stage === "audio" ? input.parent.fsName : c.topazDir, baseName: baseName, totalFrames: frames || 0,
+            stage: stage, project: app.project && app.project.file ? videoTitle() : "", input: input.fsName, outDir: stage === "audio" ? input.parent.fsName : c.topazDir, baseName: baseName, totalFrames: frames || 0,
             engineDir: c.topazApp, modelDir: c.topazModels,
             status: status.fsName, cancel: jd + "\\" + id + ".cancel", log: jd + "\\" + id + ".log.txt"
         };
@@ -637,7 +667,7 @@
         };
     }
     function doUploadManual() {
-        if (topazRunning()) { alert("ExportFlow: a Topaz job or upload is still running. Wait for it to finish first."); return; }
+        if (jobRunning()) { jobAlert(); return; }
         var d = new Folder(cfg().topazDir), last = getS("after.audioFixed", "") || getS("after.topazOut", "");
         var start = last && new File(last).exists ? new File(last) : (d.exists ? File(d.fsName + "\\*.mp4") : File("~"));
         var f = start.openDlg("Pick the video to put in Google Drive", "Video:*.mp4;*.mov");
@@ -682,6 +712,8 @@
                 if (st8 === "running" && st.eta) ut += "  ~" + mmss(st.eta) + " left";
                 if (st.message && /retrying/.test(st.message)) ut += "  (" + st.message + ")";
                 setStatus(ut, Number(st.pct) || 0, "busy");
+            } else if (st8 === "queued" && st.waiting === "1") {
+                setStatus(lab + ": waiting, another Topaz job is still running. It starts by itself after that one.", 0, "warn");
             } else if (st8 === "queued" || st8 === "starting") {
                 setStatus(lab + ": starting" + (stage === "audio" ? "..." : " engine..."), 0, "busy");
             } else if (st8 === "running" && stage === "audio") {
@@ -776,6 +808,7 @@
         setNote(note);
         try {
             ui.status.text = (EF.statusPrefix || "") + text;
+            if (EF.jobWin) EF.jobWin.line.text = ui.status.text;
             ui.bar.value = Math.max(0, Math.min(100, pct || 0));
             var col = { ok: [0.45, 0.85, 0.45], error: [1, 0.4, 0.4], warn: [1, 0.8, 0.3], busy: [0.35, 0.65, 1] }[kind || "busy"] || [0.35, 0.65, 1];
             ui.status.graphics.foregroundColor = ui.status.graphics.newPen(ui.status.graphics.PenType.SOLID_COLOR, col, 1);
@@ -941,6 +974,25 @@
         } catch (e) { EF.newsWin = null; }                 // never let the announcement get in the way
     };
 
+    // After Effects was started while a job is going, or after a run was cut off: a small window says so (the panel's tab may
+    // be hidden). Its line follows the progress. Once per After Effects session.
+    EF.showJob = function () {
+        try {
+            var on = topazRunning(), old = EF.interrupted ? EF.interrupted() : null;
+            if (EF.jobWin || (!on && !old)) return;
+            var w = EF.jobWin = new Window("palette", "ExportFlow - " + (on ? "a job is running" : "a run was interrupted"));
+            w.orientation = "column"; w.alignChildren = ["fill", "top"]; w.spacing = 8; w.margins = 14;
+            var t = w.add("statictext", undefined, (on ? jobText() + "\n\nIt went on by itself, so don't start it again." : "After Effects closed before Do everything was finished.") +
+                (old ? "\n\nTo go on: open '" + old.title + "', press Do everything and choose Yes." : ""), { multiline: true });
+            t.preferredSize = [430, 110];
+            w.line = w.add("statictext", undefined, on && EF.ui ? EF.ui.status.text : "", { truncate: "end" }); w.line.preferredSize = [430, 20];
+            var ok = w.add("button", undefined, "OK", { name: "ok" }); ok.alignment = ["right", "top"];
+            ok.onClick = function () { w.close(); };
+            w.onClose = function () { EF.jobWin = null; };
+            w.center(); w.show();
+        } catch (e) { EF.jobWin = null; }
+    };
+
     // ------------------------------------------------------------------ motion blur (both renders)
     // Render Before CC needs it too: the moves of the raw clips are baked into that render, so step 6 is too late for them.
     // The comps whose layers get motion blur for the final render, looked up inside the main comp: the clips
@@ -991,7 +1043,7 @@
     function doRenderBefore(a) {
         if (!needProject()) return;
         if (!a && EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nRender anyway?")) return;
-        if (topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
+        if (jobRunning()) { jobAlert(); return; }
         var def = compById(getS("before.compId", "")) || guessByName(/raw|all clips/i) || activeComp();
         if (!a) a = askBefore(def);
         if (!a) return;
@@ -1132,7 +1184,7 @@
 
     function doImportTopaz(a) {
         if (!needProject()) return;
-        if (!a && topazRunning() && getS("activeStage", "") === "before") { alert("ExportFlow: Topaz v3 is still running. Import when it says done."); return; }
+        if (!a && jobRunning() && getS("activeStage", "") === "before") { alert("ExportFlow: Topaz v3 is still running. Import when it says done."); return; }
         var out = getS("before.topazOut", ""), f = out ? new File(out) : null, from = getS("before.topazProject", "") || getS("before.project", "");
         if (!a && f && f.exists && from !== videoTitle() &&
             !confirm("The last Topaz file was made for another project" + (from ? ", '" + from + "'" : "") + ":\n\n" + decodeURI(f.name) + "\n\nPut it in this project anyway?\nNo = pick another file.", true, "ExportFlow - Import Topaz")) f = null;
@@ -1462,7 +1514,7 @@
     function doRenderAfter(a) {
         if (!needProject()) return;
         if (!a && EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nRender anyway?")) return;
-        if (topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
+        if (jobRunning()) { jobAlert(); return; }
         var bad = colorSetupProblems();
         if (bad.length) { alert("ExportFlow: project color settings differ from your setup, so nothing was rendered:\n\n- " + bad.join("\n- ") + "\n\nFix them in File > Project Settings > Color, then try again."); return; }
         var def = compById(getS("after.compId", "")) || activeComp();
@@ -1619,7 +1671,7 @@
     }
 
     function doTopazOnly(stage) {
-        if (topazRunning()) { alert("ExportFlow: a Topaz job is already running."); return; }
+        if (jobRunning()) { jobAlert(); return; }
         var d = new Folder(cfg().exportDir);
         var f = (d.exists ? File(d.fsName + "\\*.mov") : File("~")).openDlg(stage === "before" ? "Pick the raw (Before CC) render" : "Pick the final (After CC) render", "Video:*.mov;*.mp4");
         if (!f) return;
@@ -1815,6 +1867,11 @@
 
         // Resume showing progress if a Topaz job is still running (panel reopened).
         // Or it ended while After Effects was closed: the first poll picks up its result.
+        jobRunning();                                     // finds a job the settings don't know about
+        if (!$.global.ExportFlowStarted) {
+            $.global.ExportFlowStarted = true;
+            if (topazRunning() || (EF.interrupted && EF.interrupted())) app.scheduleTask("$.global.ExportFlow.showJob()", 2500, false);
+        }
         if (getS("activeStatus", "")) EF.startPolling();
         else if (EF.interrupted && EF.interrupted()) setStatus("Do everything was interrupted in '" + EF.interrupted().title + "'. Open that project and press Do everything to go on.", 0, "warn");
         showUpdate();
@@ -1830,7 +1887,7 @@
               doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, channelList: channelList, rawBeforeRender: rawBeforeRender, cfg: cfg,
               motionBlurComps: motionBlurComps, turnOnMotionBlur: turnOnMotionBlur, compNames: compNames, topRawLayer: topRawLayer, findOutroLayer: findOutroLayer,
               outroChoices: outroChoices, outroRawChoices: outroRawChoices, fillList: fillList, soloOutroRaw: soloOutroRaw,
-              magicSharpFixWanted: magicSharpFixWanted, addFreqRow: addFreqRow, presetRandFreq: presetRandFreq, needProject: needProject, topazRunning: topazRunning, allComps: allComps,
+              magicSharpFixWanted: magicSharpFixWanted, addFreqRow: addFreqRow, presetRandFreq: presetRandFreq, needProject: needProject, topazRunning: topazRunning, jobRunning: jobRunning, jobAlert: jobAlert, allComps: allComps,
               compById: compById, layerByIdIn: layerByIdIn, layerId: layerId, activeComp: activeComp, action: action, setStatus: setStatus, helperDir: helperDir };
 
     // The "Do everything (1 to 6)" button: ExportFlow_helper\\do-everything.jsx.
