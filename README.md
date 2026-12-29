@@ -74,6 +74,8 @@ It needs a color correction preset, which you pick in **Settings**. Start it on 
 
 **Channels (optional).** If you make videos for more than one channel, type their names in **Settings > Channels**, separated by commas, for example `Channel A, Channel B`. Each name is a folder inside your export folder, created when it's first needed. The panel then asks which channel each video is for and puts the finished `.mp4` in that folder. An "unfixed audio" copy stays in the Topaz folder. Leave the field empty and everything goes to the Topaz folder, without the question.
 
+If After Effects crashes or is closed on the way, open the project again and press **Do everything**: it offers to go on where it stopped, with the answers you gave.
+
 Other controls:
 
 - **Audio level check:** measures the audio of the final render. If the true peak is above -1 dBTP, it can make a limited copy without re-encoding the video.

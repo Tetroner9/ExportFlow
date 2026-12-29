@@ -491,7 +491,7 @@ try {
             if ($script:Paused) { $Status.fps = 0; $Status.eta = '' }
             Write-Status; $last = Get-Date
         }
-        if ($script:Paused) { continue }
+        if ($script:Paused) { if (((Get-Date) - $last).TotalSeconds -ge 5) { Write-Status; $last = Get-Date }; continue }   # still alive
         if (Test-Path -LiteralPath $progressFile) {
             try {
                 $tail = Get-Content -LiteralPath $progressFile -Tail 14

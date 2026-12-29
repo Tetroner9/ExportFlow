@@ -96,9 +96,13 @@
     function doEverything() {
         if (!T.needProject()) return;
         if (EF.renderFailed && !confirm("A render failed earlier in this session. AE usually keeps failing until the project is closed and reopened.\n\nGo on anyway?")) return;
-        if (T.topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
         var bad = T.colorSetupProblems().concat(missing());
         if (bad.length) { alert("ExportFlow: fix these first, nothing was started:\n\n- " + bad.join("\n- ")); return; }
+        var old = EF.interrupted();
+        if (old && old.title === T.videoTitle() &&
+            confirm("The last run of this project was interrupted, because After Effects closed or crashed.\n\nYes = go on where it stopped, with the answers you gave.\nNo = start a new run.", false, "ExportFlow - Do everything"))
+            return goOn(old);
+        if (T.topazRunning()) { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
         var a = askSetup();
         if (!a) return;
         if (!a.targetId) { alert("ExportFlow: '" + a.raw.name + "' has no layers."); return; }
@@ -109,22 +113,83 @@
         a.fix = T.magicSharpFixWanted(T.riskyLayers(a.main));
         a.name = T.askTopazName(T.videoTitle(), null, a.main, true);
         if (!a.name) return;                                   // Cancel anywhere = nothing started
-        EF.auto = { rawId: a.raw.id, mainId: a.main.id, targetId: a.targetId, outroId: a.outroId, mode: a.mode, randFreq: a.randFreq,
-                    fix: a.fix, name: a.name, title: T.videoTitle(), step: 1 };
+        return start({ rawId: a.raw.id, mainId: a.main.id, targetId: a.targetId, outroId: a.outroId, outroRawId: a.outroRawId, mode: a.mode, randFreq: a.randFreq,
+                       fix: a.fix, name: a.name, title: T.videoTitle(), step: 1, channel: T.getS("after.pendingChannel", ""), audio: T.getS("after.pendingAudio", ""),
+                       upload: T.getS("after.pendingUpload", ""), recycle: T.getS("after.pendingRecycle", "") });
+    }
+    function begin(a) {
+        EF.auto = a;
         EF.lock = LOCK;
-        EF.statusPrefix = "Auto 1/6: ";
-        try { return T.doRenderBefore({ comp: a.raw, outro: a.outro, outroRawId: a.outroRawId }); }
+        EF.statusPrefix = "Auto " + a.step + "/6: ";
+    }
+    function start(a) {
+        var raw = T.compById(a.rawId), outro = a.outroId ? T.layerByIdIn(raw, a.outroId) : null;
+        T.setS("before.topazOut", "");
+        begin(a);
+        remember(a);
+        try { return T.doRenderBefore({ comp: raw, outro: outro, outroRawId: a.outroRawId }); }
         catch (e) { stop(); throw e; }
+    }
+
+    // The run is also kept in the settings, so it can go on after After Effects crashed or was closed.
+    function remember(a) {
+        var s = [];
+        if (a) for (var k in a) if (a.hasOwnProperty(k)) s.push(k + "=" + (a[k] === null || a[k] === undefined ? "" : a[k]));
+        T.setS("auto.run", s.join("|"));
+        T.keepSettings();
+    }
+    // The run that was going on when After Effects closed, or null.
+    EF.interrupted = function () {
+        var s = T.getS("auto.run", ""), a = {}, p, i, k;
+        if (!s || EF.auto) return null;
+        p = s.split("|");
+        for (i = 0; i < p.length; i++) { k = p[i].indexOf("="); if (k > 0) a[p[i].substring(0, k)] = p[i].substring(k + 1); }
+        var ids = ["rawId", "mainId", "targetId", "outroId", "outroRawId"];
+        for (i = 0; i < ids.length; i++) a[ids[i]] = parseInt(a[ids[i]], 10) || 0;
+        a.randFreq = a.randFreq ? parseFloat(a.randFreq) : null;
+        a.fix = a.fix === "true";
+        a.step = 1;
+        return a.title && a.rawId && a.mainId ? a : null;
+    };
+    // What the open project still needs (nothing is saved between steps 2 and 5, so it may have gone back to before step 2).
+    function nextStep(a, raw) {
+        var out = T.getS("before.topazOut", ""), f = out ? new File(out) : null, i, l, topaz = false, cc = false, fl = false;
+        if (!f || !f.exists || T.getS("before.topazProject", "") !== a.title) return 1;
+        for (i = 1; i <= raw.numLayers; i++) {
+            l = raw.layer(i);
+            if (l.source && l.source.file && l.source.file.fsName === f.fsName) topaz = true;
+            if (l.name === "CC ghfxz v2") cc = true;
+            if (l.name === "Final Flicker") fl = true;
+        }
+        if (!topaz) return 2;
+        if (!cc) return 3;
+        return a.mode === "preset" && !fl ? 5 : 6;
+    }
+    function goOn(a) {
+        var raw = T.compById(a.rawId), main = T.compById(a.mainId), waiting = T.topazRunning();
+        if (!raw || !main || (a.outroId && !T.layerByIdIn(raw, a.outroId))) { remember(null); alert("ExportFlow: a comp or the outro of that run is not in this project any more. Press Do everything again to start a new run."); return; }
+        if (waiting && T.getS("activeStage", "") !== "before") { alert("ExportFlow: a Topaz job is still running. Wait for it to finish first."); return; }
+        T.setS("after.pendingChannel", a.channel); T.setS("after.pendingAudio", a.audio); T.setS("after.pendingUpload", a.upload); T.setS("after.pendingRecycle", a.recycle);
+        if (waiting) { begin(a); T.setStatus("going on when Topaz v3 is done...", 0, "busy"); return; }
+        a.step = nextStep(a, raw);
+        if (a.step === 1) return start(a);                     // the raw render or Topaz didn't finish: again, without the questions
+        begin(a);
+        T.setStatus("going on from step " + a.step + "...", 0, "busy");
+        later(300);
     }
 
     function stop() {
         if (EF.autoTask) { try { app.cancelTask(EF.autoTask); } catch (e) {} }
         EF.autoTask = 0; EF.auto = null; EF.lock = null; EF.statusPrefix = "";
+        remember(null);
     }
     function later(ms) { EF.autoTask = app.scheduleTask("$.global.ExportFlow.autoNext()", ms, false); }
 
     EF.onEvent = function (name) {
-        if (!EF.auto) return;
+        if (!EF.auto) {                                         // finished with the normal buttons: nothing left to go on with
+            if (name === "after-rendered" && EF.interrupted() && EF.interrupted().title === T.videoTitle()) remember(null);
+            return;
+        }
         if (name === "before-done") { EF.auto.step = 2; later(1500); }
         else if (name === "after-rendered") stop();             // Topaz v4 runs: from here it is the normal button 6
         else if (name === "stopped") {

@@ -8,7 +8,7 @@
 
 (function (thisObj) {
     var EF = $.global.ExportFlow = $.global.ExportFlow || {};
-    EF.VERSION = "4.2";
+    EF.VERSION = "4.3";
     EF.SECTION = "ExportFlow";
     // Edition: "standard", or "drive" (puts the final mp4 in a Google Drive for Desktop folder, which
     // uploads it). make-share-zip.ps1 -Edition Drive sets this line in the zip's copy.
@@ -25,6 +25,8 @@
         return d;
     }
     function setS(k, v) { app.settings.saveSetting(EF.SECTION, k, String(v === undefined || v === null ? "" : v)); }
+    // After Effects keeps settings in memory and writes them when it quits, so a crash loses them. This writes them now.
+    function keepSettings() { try { app.preferences.saveToDisk(); } catch (e) {} }
 
     // Defaults; every one can be changed in the panel's Settings dialog (stored in AE's settings).
     function defaults() {
@@ -561,6 +563,8 @@
         setS("activeStatus", status.fsName);
         setS("activeCancel", jd + "\\" + id + ".cancel");
         setS("activeStage", stage);
+        if (stage === "before") setS("before.topazProject", videoTitle());
+        keepSettings();
         // system.callSystem (not File.execute): wscript starts the helper hidden and returns at once.
         system.callSystem('wscript.exe "' + launcher.fsName + '" "' + job.fsName + '"');
         EF.startPolling();
@@ -652,12 +656,22 @@
         startTopaz("upload", f, ch, 0);
     }
 
+    // The helper rewrites its status file about every second while Topaz runs. True when the file is gone or hasn't changed
+    // for a while. Counted in polls, not clock time, so a sleeping PC or a busy After Effects doesn't count.
+    function helperGone(path, st, stage) {
+        var f = new File(path), t = f.exists ? String(f.modified) + f.length + "/" + (st.state || "") + (st.frame || "") : "none";
+        if (EF.seen !== path + t) { EF.seen = path + t; EF.seenPolls = 0; return false; }
+        EF.seenPolls++;
+        var quick = t === "none" || ((stage === "before" || stage === "after") && (st.state === "running" || st.state === "paused"));
+        return EF.seenPolls > (quick ? 60 : 900);
+    }
     EF.poll = function () {
         try {
             var s = getS("activeStatus", "");
             if (!s) { EF.stopPolling(); return; }
             var st = readKV(new File(s)), stage = getS("activeStage", "");
             var lab = stage === "upload" ? "Drive upload" : (stage === "audio" ? "Audio fix" : (stage === "after" ? "Topaz v4" : "Topaz v3"));
+            if (helperGone(s, st, stage)) { st.state = "error"; st.message = "it stopped without finishing (PC restarted or shut down?)"; }
             if (!st.state) return;                 // file caught mid-write: try again next tick
             var st8 = st.state;
             showPause(stage, st8);
@@ -698,7 +712,7 @@
                         maybeUpload(out);
                     } else if (stage === "before") {
                         setS("before.topazOut", out.fsName);
-                        setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + "  -> press Import Topaz", 100, "ok");
+                        setStatus(lab + " done (" + mmss(st.elapsed) + "): " + decodeURI(out.name) + (EF.interrupted && EF.interrupted() ? "  -> press Do everything to go on" : "  -> press Import Topaz"), 100, "ok");
                         event("before-done");
                     } else {
                         setS("after.topazOut", out.fsName);
@@ -725,6 +739,7 @@
                     setStatus(lab + " failed" + uploadSkippedNote(stage) + ": " + (st.message || "unknown error") + "  (log: " + s.replace(/status\.txt$/, "log.txt") + ")", 0, "error");
                     event("stopped");
                 }
+                keepSettings();
                 refreshButtons();
             }
         } catch (e) {
@@ -994,6 +1009,7 @@
         setS("before.topazOut", "");
         setS("before.render", "");
         setS("before.footageId", "");
+        keepSettings();
         try {
             renderComp(comp, "Before CC", "", null, function (res) {
                 EF.release();
@@ -1116,10 +1132,12 @@
 
     function doImportTopaz(a) {
         if (!needProject()) return;
-        var out = getS("before.topazOut", ""), f = out ? new File(out) : null;
+        if (!a && topazRunning() && getS("activeStage", "") === "before") { alert("ExportFlow: Topaz v3 is still running. Import when it says done."); return; }
+        var out = getS("before.topazOut", ""), f = out ? new File(out) : null, from = getS("before.topazProject", "") || getS("before.project", "");
+        if (!a && f && f.exists && from !== videoTitle() &&
+            !confirm("The last Topaz file was made for another project" + (from ? ", '" + from + "'" : "") + ":\n\n" + decodeURI(f.name) + "\n\nPut it in this project anyway?\nNo = pick another file.", true, "ExportFlow - Import Topaz")) f = null;
         if (!f || !f.exists) {
             if (a) throw new Error("The Topaz v3 file is missing: " + out);
-            if (topazRunning() && getS("activeStage", "") === "before") { alert("ExportFlow: Topaz v3 is still running. Import when it says done."); return; }
             f = new Folder(cfg().topazDir).exists ? File(cfg().topazDir + "\\*.mov").openDlg("Pick the Topaz Before CC file", "Video:*.mov;*.mp4") : File.openDialog("Pick the Topaz Before CC file", "Video:*.mov;*.mp4");
             if (!f) return;
         }
@@ -1457,6 +1475,7 @@
         if (!name) return;                         // Cancel = nothing rendered
         setS("after.pendingName", name);
         incrementAndSave();
+        keepSettings();
         if (getS("motionBlur", "1") === "1") turnOnMotionBlur(motionBlurComps(comp));
         renderComp(comp, "After CC", cfg().afterSpace, fix ? function (cb) {
             replaceFrozenWithStills(riskyLayers(comp), cb);
@@ -1795,7 +1814,9 @@
         if (pal instanceof Window) { pal.center(); pal.show(); }
 
         // Resume showing progress if a Topaz job is still running (panel reopened).
-        if (topazRunning()) EF.startPolling();
+        // Or it ended while After Effects was closed: the first poll picks up its result.
+        if (getS("activeStatus", "")) EF.startPolling();
+        else if (EF.interrupted && EF.interrupted()) setStatus("Do everything was interrupted in '" + EF.interrupted().title + "'. Open that project and press Do everything to go on.", 0, "warn");
         showUpdate();
         try { checkNews(); } catch (e1) {}               // before the daily check: that one leaves a setting checkNews looks at
         try { dailyUpdateCheck(); } catch (e) {}         // offline or blocked: no message
@@ -1804,7 +1825,7 @@
 
     // For do-everything.jsx and the tests.
     EF._t = { incrementAndSave: incrementAndSave, videoTitle: videoTitle, riskyLayers: riskyLayers, colorSetupProblems: colorSetupProblems,
-              renderComp: renderComp, startTopaz: startTopaz, addPresetLayer: addPresetLayer, getS: getS, setS: setS,
+              renderComp: renderComp, startTopaz: startTopaz, addPresetLayer: addPresetLayer, getS: getS, setS: setS, keepSettings: keepSettings,
               doRenderBefore: doRenderBefore, doImportTopaz: doImportTopaz, doAddCC: doAddCC, doAddFlicker: doAddFlicker, doRenderAfter: doRenderAfter,
               doCutOutro: doCutOutro, stopAtOutro: stopAtOutro, askTopazName: askTopazName, channelList: channelList, rawBeforeRender: rawBeforeRender, cfg: cfg,
               motionBlurComps: motionBlurComps, turnOnMotionBlur: turnOnMotionBlur, compNames: compNames, topRawLayer: topRawLayer, findOutroLayer: findOutroLayer,

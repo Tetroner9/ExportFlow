@@ -1,6 +1,12 @@
 ExportFlow changelog. The panel shows the new parts once after an update; publish-update.ps1 uses the top one as the GitHub release notes.
 Format: the version number alone on a line, then one "- " line per change. Newest version first.
 
+4.3
+- After a crash or restart of After Effects the panel knows its run again: it keeps following a Topaz job that is still going, and picks up the result of one that finished in the meantime.
+- Do everything can go on where it stopped. Open the project, press the button and choose Yes: it uses the answers you gave and only does the steps that are missing.
+- 2. Import Topaz asks first when the last Topaz file was made for another project.
+- A Topaz job that was cut off by a PC restart no longer counts as still running.
+
 4.2
 - Removed the flicker synced to the beat. 5. Add Final Flicker now asks for the comp and the Rand Freq in one window and adds your flicker preset. Do everything asks for your preset or no flicker.
 
